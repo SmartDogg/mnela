@@ -36,11 +36,21 @@ const EnvSchema = z.object({
    * not yet reachable. Live tuning lives at `api.rateLimit.global`. */
   RATE_LIMIT_GLOBAL_PER_MINUTE: z.coerce.number().int().positive().default(100),
 
-  // Ask Brain (Phase 8) — same Claude binary + MCP config as the orchestrator.
+  // Ask Brain (Phase 8) — the api runs the Claude CLI in-process for /ask.
+  // It needs the `claude` binary on PATH (installed in Dockerfile.api) and
+  // its own MCP config (see claudeMcpConfigPath — a DISTINCT file from the
+  // orchestrator's so the two never clobber each other on the shared
+  // mnela-data volume). Brain tools reach the CLI over the HTTP MCP server.
   MNELA_CLAUDE_BIN: z.string().default('claude'),
   MNELA_CLAUDE_VAULT_DIR: z.string().optional(),
   MNELA_CLAUDE_MCP_CONFIG: z.string().optional(),
-  MNELA_CLAUDE_TIMEOUT_MS: z.coerce.number().int().positive().default(180_000),
+  // Long-form /ask answers stream for minutes; give the subprocess 30 min
+  // before the hard kill (was 3 min, which truncated big answers mid-word).
+  MNELA_CLAUDE_TIMEOUT_MS: z.coerce.number().int().positive().default(1_800_000),
+  // HTTP MCP endpoint the CLI provider points claude at for `mcp__mnela__*`
+  // tools. Bearer-authed with MNELA_INTERNAL_TOKEN (scope=mcp).
+  MNELA_MCP_HTTP_URL: z.string().default('http://mcp:3010/mcp'),
+  MNELA_INTERNAL_TOKEN: z.string().optional(),
   ASK_DUMB_MODE_FTS_LIMIT: z.coerce.number().int().positive().max(20).default(5),
 });
 
@@ -85,9 +95,14 @@ export function claudeVaultDir(env: AppEnv = loadEnv()): string {
 }
 
 export function claudeMcpConfigPath(env: AppEnv = loadEnv()): string {
+  // NOTE: `api-claude-mcp-config.json`, NOT the orchestrator's
+  // `claude-mcp-config.json`. Both apps share the mnela-data volume at
+  // /data, but the orchestrator's config spawns a stdio host that only
+  // exists in its image; the api uses an HTTP MCP config instead. Distinct
+  // filenames keep them from overwriting each other.
   return (
     env.MNELA_CLAUDE_MCP_CONFIG ??
-    path.resolve(resolvedDataDir(env), 'claude/claude-mcp-config.json')
+    path.resolve(resolvedDataDir(env), 'claude/api-claude-mcp-config.json')
   );
 }
 

@@ -143,13 +143,23 @@ services:
       # in /admin/system → Backups. CLI scripts/backup.sh writes to the
       # same volume so both surfaces converge.
       MNELA_BACKUPS_DIR: /backups
+      # /ask runs the Claude CLI in-process (built-in provider): it reads the
+      # OAuth login from the creds volume mounted below and reaches brain
+      # tools over the HTTP MCP server using this mcp-scoped token. Long
+      # answers get 30 minutes before the hard kill.
+      CLAUDE_CONFIG_DIR: /home/mnela/.claude
+      MNELA_INTERNAL_TOKEN: ${MNELA_INTERNAL_TOKEN:-}
+      MNELA_CLAUDE_TIMEOUT_MS: ${MNELA_CLAUDE_TIMEOUT_MS:-1800000}
     volumes:
       - mnela-data:/data
       - mnela-backups:/backups
       # Read-only mount of the claude OAuth volume so the api-driven
-      # backup can include it. The orchestrator still owns the write
-      # side (one `claude login` per host).
+      # backup can include it.
       - claude-creds:/claude-creds:ro
+      # Read-write mount of the SAME login so the in-process /ask CLI can use
+      # it. The orchestrator still owns the write side (`docker exec -it
+      # mnela-orchestrator claude login`); token refresh persists here.
+      - claude-creds:/home/mnela/.claude
     expose:
       - '3000'
     healthcheck:

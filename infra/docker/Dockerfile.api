@@ -61,11 +61,16 @@ RUN PRISMA_CLI=$(find /repo/node_modules/.pnpm -path '*/prisma/build/index.js' -
 # ---------- runtime ----------
 FROM node:22-slim AS runtime
 
+# tini: PID 1 + signal forwarding. postgresql-client: pg_dump/pg_restore for
+# the Backups UI. curl + ca-certificates: Anthropic's `claude` installer.
+# ripgrep + git: runtime deps of the `claude` CLI (the api runs it in-process
+# for /ask — see the install block below). The mnela user gets a real home so
+# claude state + the mounted OAuth creds live under ~/.claude.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tini openssl ca-certificates postgresql-client \
+ && apt-get install -y --no-install-recommends tini openssl ca-certificates postgresql-client curl ripgrep git \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -r mnela \
- && useradd -r -g mnela -d /app -s /usr/sbin/nologin mnela
+ && useradd -r -g mnela -m -d /home/mnela -s /usr/sbin/nologin mnela
 
 WORKDIR /app
 COPY --from=builder --chown=mnela:mnela /out/dist ./dist
@@ -81,16 +86,29 @@ COPY --chown=mnela:mnela infra/docker/healthcheck.js ./healthcheck.js
 # on first boot; without pre-existing /backups in the image, Docker
 # creates the mountpoint as root:root and the non-root mnela user can't
 # write into it.
-RUN mkdir -p /data /backups && chown -R mnela:mnela /data /backups
+RUN mkdir -p /data /backups /home/mnela/.claude \
+ && chown -R mnela:mnela /data /backups /home/mnela
 
 ENV NODE_ENV=production \
     HTTP_HOST=0.0.0.0 \
     HTTP_PORT=3000 \
     MNELA_DATA_DIR=/data \
     HEALTHCHECK_PORT=3000 \
-    HEALTHCHECK_PATH=/api/v1/system/health
+    HEALTHCHECK_PATH=/api/v1/system/health \
+    HOME=/home/mnela \
+    PATH="/home/mnela/.local/bin:${PATH}" \
+    CLAUDE_CONFIG_DIR=/home/mnela/.claude
 
+# Install the Anthropic `claude` CLI for the non-root mnela user (installer
+# lays it under ~/.local/bin, already on PATH above). `stable` by default —
+# same channel as Dockerfile.orchestrator so both images read an identical
+# credential/config format from the shared mnela-claude-creds volume. Pin
+# with `--build-arg CLAUDE_INSTALL_REF=2.x.y`.
+ARG CLAUDE_INSTALL_REF=stable
 USER mnela
+RUN curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_INSTALL_REF}" \
+ && claude --version
+
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

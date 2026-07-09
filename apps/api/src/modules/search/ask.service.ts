@@ -52,8 +52,14 @@ const SLOT_TTL_SEC = 180;
 const SLOT_REFRESH_INTERVAL_MS = 60_000;
 /** Emit SSE heartbeats so proxies (nginx etc.) don't drop a quiet stream. */
 const HEARTBEAT_INTERVAL_MS = 15_000;
-/** Abort if the provider goes this long without yielding ANY frame. */
-const IDLE_TIMEOUT_MS = 60_000;
+/**
+ * Abort if the provider goes this long without yielding ANY frame. This is a
+ * "genuinely stuck" detector, not a total-answer cap (that's
+ * MNELA_CLAUDE_TIMEOUT_MS = 30 min). Kept generous so a long tool call or a
+ * slow first token on a big-context turn doesn't kill an answer that is still
+ * being produced — the old 60s cut long / deliberate answers off mid-stream.
+ */
+const IDLE_TIMEOUT_MS = 300_000;
 /** Max bytes of a single attached text-like file inlined into the prompt. */
 const ATTACHMENT_INLINE_BYTES = 16_384;
 
@@ -649,9 +655,14 @@ export class AskService {
     let durationMs: number | null = null;
 
     try {
+      const history = await this.loadConversationHistory(
+        args.conversationId,
+        args.userMessageId,
+      );
       const providerFrames = this.runProviderForAsk({
         provider: args.provider,
         query: args.query,
+        history,
         principal: args.principal,
         signal: ac.signal,
         ...(args.scopeProjectSlug ? { scopeProjectSlug: args.scopeProjectSlug } : {}),
@@ -859,6 +870,44 @@ export class AskService {
   }
 
   /**
+   * Load prior turns of the conversation so the model has multi-turn
+   * context. Without this every /ask question was answered in isolation —
+   * follow-ups like "продолжи" / "expand on that" / "make it shorter" had
+   * nothing to work from. Excludes the just-appended current user message
+   * (the caller re-adds it as the live turn, possibly with attachment text).
+   * Trimmed newest-first to a char + turn budget so long histories don't
+   * blow the context window or cost.
+   */
+  private async loadConversationHistory(
+    conversationId: string,
+    excludeMessageId: string,
+  ): Promise<ProviderMessage[]> {
+    const MAX_HISTORY_CHARS = 24_000;
+    const MAX_HISTORY_TURNS = 20;
+    const rows = await this.messages.listByConversation(conversationId);
+    const turns: ProviderMessage[] = [];
+    for (const m of rows) {
+      if (m.id === excludeMessageId) continue;
+      if (m.role !== 'user' && m.role !== 'assistant') continue;
+      const content = m.contentMd.trim();
+      if (content.length === 0) continue;
+      const role: 'user' | 'assistant' = m.role === 'user' ? 'user' : 'assistant';
+      turns.push({ role, content });
+    }
+    // Walk newest→oldest keeping turns within budget, then restore order.
+    const kept: ProviderMessage[] = [];
+    let remaining = MAX_HISTORY_CHARS;
+    for (let i = turns.length - 1; i >= 0 && kept.length < MAX_HISTORY_TURNS; i -= 1) {
+      const turn = turns[i]!;
+      remaining -= turn.content.length;
+      if (remaining < 0 && kept.length > 0) break;
+      kept.push(turn);
+    }
+    kept.reverse();
+    return kept;
+  }
+
+  /**
    * Drive the provider for /ask. The CLI handles MCP internally so it just
    * streams; non-CLI providers go through the agent loop with our MCP-tools
    * exposed as function definitions.
@@ -866,6 +915,7 @@ export class AskService {
   private async *runProviderForAsk(args: {
     provider: LLMProvider;
     query: string;
+    history: readonly ProviderMessage[];
     principal: Principal | undefined;
     signal: AbortSignal;
     scopeProjectSlug?: string;
@@ -877,6 +927,7 @@ export class AskService {
       : args.query;
     const messages: ProviderMessage[] = [
       { role: 'system', content: systemPrompt },
+      ...args.history,
       { role: 'user', content: userTurn },
     ];
     if (usingCli) {

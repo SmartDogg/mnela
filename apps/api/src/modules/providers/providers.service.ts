@@ -9,6 +9,9 @@
  * cache across requests so an admin tweak takes effect immediately.
  */
 
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+
 import { LlmProviderRepository, SystemConfigRepository } from '@mnela/db';
 import {
   AnthropicApiProvider,
@@ -25,7 +28,7 @@ import {
 import { readRegistryValue } from '@mnela/core';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
-import { claudeMcpConfigPath, claudeVaultDir, loadEnv } from '../../env.js';
+import { type AppEnv, claudeMcpConfigPath, claudeVaultDir, loadEnv } from '../../env.js';
 
 export type FeatureKey = 'ask' | 'enrichment' | 'vision' | 'projectContext';
 
@@ -68,6 +71,46 @@ export class ProvidersService implements OnModuleInit {
     this.logger.log(
       `provider keystore: source=${this.keystore.source}${this.keystore.keyPath ? ` path=${this.keystore.keyPath}` : ''}`,
     );
+    await this.ensureAskMcpConfig(env);
+  }
+
+  /**
+   * Write the MCP config the built-in CLI provider hands to
+   * `claude --mcp-config`. The api runs the Claude CLI in-process for /ask,
+   * and the CLI subprocess can't call our in-process tools — so it reaches
+   * the `mcp__mnela__*` tools over the HTTP MCP server (mnela-mcp), Bearer-
+   * authed with MNELA_INTERNAL_TOKEN (scope=mcp). Rewritten every boot so a
+   * rotated token / moved URL self-heals. Best-effort: a failure here only
+   * downgrades /ask (no brain tools) — it must never block api startup.
+   */
+  private async ensureAskMcpConfig(env: AppEnv): Promise<void> {
+    try {
+      const configPath = claudeMcpConfigPath(env);
+      await fs.mkdir(path.dirname(configPath), { recursive: true });
+      await fs.mkdir(claudeVaultDir(env), { recursive: true });
+      if (!env.MNELA_INTERNAL_TOKEN) {
+        this.logger.warn(
+          'MNELA_INTERNAL_TOKEN unset — /ask CLI will answer without brain (mcp__mnela__*) tools. ' +
+            'Issue an mcp-scoped token (scripts/issue-bootstrap-token.mjs) and set MNELA_INTERNAL_TOKEN.',
+        );
+        return;
+      }
+      const config = {
+        mcpServers: {
+          mnela: {
+            type: 'http',
+            url: env.MNELA_MCP_HTTP_URL,
+            headers: { Authorization: `Bearer ${env.MNELA_INTERNAL_TOKEN}` },
+          },
+        },
+      };
+      await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+      this.logger.log(`ask MCP config written: ${configPath} → ${env.MNELA_MCP_HTTP_URL}`);
+    } catch (err) {
+      this.logger.error(
+        `failed to write ask MCP config: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /** Built-in always-on Claude CLI provider — never persisted. */
