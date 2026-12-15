@@ -19,7 +19,7 @@ export const ListInboxQuerySchema = z.object({
 export class ListInboxQuery extends createZodDto(ListInboxQuerySchema) {}
 
 export const EditInboxSchema = z.object({
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 });
 
 export class EditInboxDto extends createZodDto(EditInboxSchema) {}

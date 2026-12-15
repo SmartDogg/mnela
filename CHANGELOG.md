@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0 — release candidate
+
+- Added isolated project memory for architecture decisions, session records and versioned handoffs.
+- Added official Codex, Claude Code and Cursor setup and modern Streamable HTTP negotiation.
+- Added the OpenAI Responses provider and updated the packaged Anthropic Messages provider.
+- Restricted built-in Ask tooling, hardened credential creation and refreshed production dependencies.
+- Added an offline synthetic demo and prepared multi-architecture release workflows.
+
 All notable changes to Mnela are tracked here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).

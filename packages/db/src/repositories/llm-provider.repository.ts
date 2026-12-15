@@ -68,6 +68,17 @@ export class LlmProviderRepository {
     return this.getPrisma().llmProvider.update({ where: { id }, data });
   }
 
+  async replaceExtraIfUnchanged(
+    id: string,
+    expected: Prisma.InputJsonValue,
+    extra: Prisma.InputJsonValue,
+  ): Promise<void> {
+    await this.getPrisma().llmProvider.updateMany({
+      where: { id, extra: { equals: expected } },
+      data: { extra },
+    });
+  }
+
   async delete(id: string): Promise<boolean> {
     const r = await this.getPrisma().llmProvider.deleteMany({ where: { id } });
     return r.count > 0;

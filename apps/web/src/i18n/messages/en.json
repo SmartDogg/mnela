@@ -809,6 +809,7 @@
       "kinds": {
         "claude_cli": "Claude Code (CLI)",
         "anthropic_api": "Anthropic API",
+        "openai_responses": "OpenAI Responses",
         "openai_compat": "OpenAI-compatible"
       },
       "builtin": "built-in",
@@ -894,6 +895,12 @@
       "whitelistEmpty": "Whitelist is empty — the bot accepts no one. Add your own Telegram user_id first."
     },
     "tokens": {
+      "project": "Project",
+      "global": "Entire instance",
+      "previous": "Previous",
+      "next": "Next",
+      "projectExpiry": "This MCP-only token expires in 90 days.",
+      "globalHint": "Choose a project to limit what an agent can access.",
       "title": "API tokens",
       "subtitle": "MCP and CLI access.",
       "create": "New token",

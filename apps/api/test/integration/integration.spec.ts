@@ -66,6 +66,35 @@ describe('golden path (async ingestion contract)', () => {
     expect(res.body).toMatchObject({ kind: 'admin', scope: 'admin', name: ADMIN_USERNAME });
   });
 
+  it('issues a project-only credential and rejects it at the general REST API', async () => {
+    const project = await prisma.client.project.create({
+      data: { slug: `token-test-${Date.now()}`, name: 'Credential test' },
+    });
+    try {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'invalid project admin', scope: 'admin', projectId: project.id })
+        .expect(400);
+      const issued = await request(app.getHttpServer())
+        .post('/api/v1/auth/tokens')
+        .set('Cookie', cookie)
+        .send({ name: 'project writer', scope: 'mcp', projectId: project.id })
+        .expect(201);
+      expect(issued.body.projectId).toBe(project.id);
+      const credential = await prisma.client.authToken.findUniqueOrThrow({
+        where: { id: issued.body.id },
+      });
+      expect(credential.tokenHash).not.toBe(issued.body.token);
+      await request(app.getHttpServer())
+        .get('/api/v1/projects')
+        .set('Authorization', `Bearer ${issued.body.token}`)
+        .expect(401);
+    } finally {
+      await prisma.client.project.delete({ where: { id: project.id } });
+    }
+  });
+
   it('uploads a markdown document and the worker produces a parsed Document', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/documents/upload')

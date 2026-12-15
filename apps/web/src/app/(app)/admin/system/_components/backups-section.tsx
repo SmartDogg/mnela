@@ -294,7 +294,7 @@ export function BackupsSection(): JSX.Element {
             <ActiveRunBanner
               stage={active.stage}
               startedAt={active.startedAt}
-              labelForStage={(s) => t(`stages.${s}` as never, { fallback: s }) as string}
+              labelForStage={(s) => (t.has(`stages.${s}` as never) ? t(`stages.${s}` as never) : s)}
               elapsedLabel={(seconds) => t('elapsed', { seconds })}
             />
           )}

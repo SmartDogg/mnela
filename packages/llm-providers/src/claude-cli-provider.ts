@@ -46,6 +46,7 @@ import {
 export interface ClaudeCliRuntime {
   bin: string;
   mcpConfig: string;
+  allowedTools: string[];
   addDirs: string[];
   /** Per-call timeout (defaults differ between api and orchestrator). */
   timeoutMs: number;
@@ -78,11 +79,13 @@ export class ClaudeCliProvider implements LLMProvider {
     const handle: StreamHandle = streamClaude({
       prompt,
       mcpConfig: this.runtime.mcpConfig,
+      allowedTools: this.runtime.allowedTools,
       addDirs: this.runtime.addDirs,
       bin: this.runtime.bin,
       timeoutMs: req.timeoutMs ?? this.runtime.timeoutMs,
       outputFormat: 'stream-json',
       ...(req.signal ? { signal: req.signal } : {}),
+      ...(req.image ? { imagePath: req.image.path } : {}),
       env: this.runtime.envForward,
     });
 
@@ -218,6 +221,7 @@ export class ClaudeCliProvider implements LLMProvider {
     const opts: Parameters<typeof runClaude>[0] = {
       prompt: req.prompt,
       mcpConfig: this.runtime.mcpConfig,
+      allowedTools: this.runtime.allowedTools,
       addDirs: this.runtime.addDirs,
       bin: this.runtime.bin,
       timeoutMs: req.timeoutMs ?? this.runtime.timeoutMs,

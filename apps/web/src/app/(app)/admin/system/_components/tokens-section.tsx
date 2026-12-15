@@ -36,7 +36,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { ApiError, api } from '@/lib/api/client';
-import type { AuthTokenSummary, CreatedAuthToken, TokenScope } from '@/lib/api/types';
+import type {
+  AuthTokenSummary,
+  CreatedAuthToken,
+  Paginated,
+  ProjectSummary,
+  TokenScope,
+} from '@/lib/api/types';
 import { useCollapsibleSection } from '@/lib/hooks/use-collapsible-section';
 import { formatDate } from '@/lib/utils';
 
@@ -46,6 +52,9 @@ export function TokensSection(): JSX.Element {
   const [cardOpen, toggleCard] = useCollapsibleSection('tokens');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [projectPage, setProjectPage] = useState(1);
+  const [projectLabel, setProjectLabel] = useState('');
   const [scope, setScope] = useState<TokenScope>('mcp');
   const [showToken, setShowToken] = useState<CreatedAuthToken | null>(null);
 
@@ -55,14 +64,28 @@ export function TokensSection(): JSX.Element {
     enabled: cardOpen,
   });
 
+  const projects = useQuery({
+    queryKey: ['token-projects', projectPage],
+    queryFn: () =>
+      api.get<Paginated<ProjectSummary>>('/projects', { query: { limit: 50, page: projectPage } }),
+    enabled: dialogOpen,
+  });
+
   const create = useMutation({
-    mutationFn: (body: { name: string; scope: TokenScope }) =>
-      api.post<CreatedAuthToken>('/auth/tokens', body),
+    mutationFn: (body: {
+      name: string;
+      scope: TokenScope;
+      projectId?: string;
+      expiresInDays?: number;
+    }) => api.post<CreatedAuthToken>('/auth/tokens', body),
     onSuccess: (token) => {
       queryClient.invalidateQueries({ queryKey: ['tokens'] });
       setShowToken(token);
       setDialogOpen(false);
       setName('');
+      setProjectId('');
+      setProjectLabel('');
+      setProjectPage(1);
       setScope('mcp');
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : 'Failed'),
@@ -107,13 +130,63 @@ export function TokensSection(): JSX.Element {
                   <Input id="tk-name" value={name} onChange={(e) => setName(e.target.value)} />
                 </div>
                 <div className="space-y-1.5">
+                  <Label htmlFor="tk-project">{t('project')}</Label>
+                  <Select
+                    value={projectId || 'global'}
+                    onValueChange={(id) => {
+                      setProjectId(id === 'global' ? '' : id);
+                      setProjectLabel(
+                        projects.data?.items.find((project) => project.id === id)?.name ?? '',
+                      );
+                      if (id !== 'global' && scope === 'admin') setScope('mcp');
+                    }}
+                  >
+                    <SelectTrigger id="tk-project">
+                      <SelectValue>{projectId ? projectLabel : t('global')}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="global">{t('global')}</SelectItem>
+                      {projects.data?.items.map((project) => (
+                        <SelectItem key={project.id} value={project.id}>
+                          {project.name} ({project.slug})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {(projectPage > 1 || (projects.data?.total ?? 0) > 50) && (
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={projectPage === 1}
+                        onClick={() => setProjectPage(projectPage - 1)}
+                      >
+                        {t('previous')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={projectPage * 50 >= (projects.data?.total ?? 0)}
+                        onClick={() => setProjectPage(projectPage + 1)}
+                      >
+                        {t('next')}
+                      </Button>
+                    </div>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {t(projectId ? 'projectExpiry' : 'globalHint')}
+                  </p>
+                </div>
+                <div className="space-y-1.5">
                   <Label htmlFor="tk-scope">{t('scope')}</Label>
                   <Select value={scope} onValueChange={(v) => setScope(v as TokenScope)}>
                     <SelectTrigger id="tk-scope">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="admin">{t('scopes.admin')}</SelectItem>
+                      {!projectId && <SelectItem value="admin">{t('scopes.admin')}</SelectItem>}
                       <SelectItem value="mcp">{t('scopes.mcp')}</SelectItem>
                       <SelectItem value="read_only">{t('scopes.read_only')}</SelectItem>
                     </SelectContent>
@@ -123,7 +196,13 @@ export function TokensSection(): JSX.Element {
               <DialogFooter>
                 <Button
                   disabled={!name || create.isPending}
-                  onClick={() => create.mutate({ name, scope })}
+                  onClick={() =>
+                    create.mutate({
+                      name,
+                      scope,
+                      ...(projectId ? { projectId, expiresInDays: 90 } : {}),
+                    })
+                  }
                 >
                   {create.isPending && <Loader2 className="animate-spin" />}
                   {t('create')}
@@ -168,6 +247,11 @@ export function TokensSection(): JSX.Element {
                     <TableCell className="font-medium">{token.name}</TableCell>
                     <TableCell>
                       <Badge variant="outline">{token.scope}</Badge>
+                      {token.projectId && (
+                        <div className="mt-1 text-xs text-muted-foreground" title={token.projectId}>
+                          {t('project')}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {token.lastUsedAt ? formatDate(token.lastUsedAt) : '—'}

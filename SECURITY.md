@@ -1,70 +1,24 @@
-# Security Policy
+# Security
 
-## Supported versions
+## Report a vulnerability
 
-Mnela is currently pre-1.0 — only the latest `v*` release tag and the
-`main` branch are receiving security updates. Once a `v1.0.0` ships,
-this section will list a support matrix.
+File a [private GitHub advisory](https://github.com/SmartDogg/mnela/security/advisories/new) for issues such as authentication bypass, cross-project access, unsafe parsing, or credential exposure. Include the affected version, prerequisites and impact. Security fixes target the current release line and the main branch.
 
-## Reporting a vulnerability
+## Project credentials
 
-Please **do not** open a public GitHub issue for security problems.
-Instead, file a private advisory:
+- Mnela stores SHA-256 hashes of random tokens. Plaintext is only shown at issue time. The server checks scope, expiry and revocation on each request.
+- A project token is tied to a database project ID. It sees a dedicated MCP tool set. Project reads and writes use the authenticated project ID, and the general REST API rejects project tokens.
+- A global archive token can access the whole instance within its scope. Issue independent project tokens to agents that only need one project's memory.
+- Use TLS for remote clients. The native MCP endpoint rejects requests with an Origin header. Set up the first admin over a trusted network before exposing a fresh instance.
 
-1. Open <https://github.com/SmartDogg/mnela/security/advisories/new> and
-   describe the issue.
-2. If GitHub's advisory flow doesn't work for you, email the maintainer
-   at the address listed in the GitHub profile.
+## Untrusted memory
 
-Expect an acknowledgement within 7 days. Once a fix is ready we'll
-coordinate disclosure timing with you (typically 30–90 days for
-non-actively-exploited issues, faster for high-severity in-the-wild
-problems).
+A memory record can contain arbitrary text. The project tools mark retrieved records as untrusted, bound their output and provide no command execution, filesystem access or external requests. Agents still need to follow the current user's intent and verify references in their checkout. The server rejects several recognizable credential patterns on write. Keep confidential context and secrets out of notes and handoffs regardless of filtering.
 
-## Scope
+The built-in Ask provider uses read-only archive tools. Internal enrichment exposes only its designated actions. Operator-configured providers can receive content when invoked by chat or enrichment; project memory storage and recall use PostgreSQL directly.
 
-In scope:
+## Provider secrets and backups
 
-- The Mnela monorepo at <https://github.com/SmartDogg/mnela> (all `apps/`
-  and `packages/`).
-- The official deployment artefacts: `scripts/install.sh`,
-  `scripts/{backup,restore,update}.sh`, `infra/docker/Dockerfile.*`,
-  `infra/caddy/Caddyfile.*.template`, the GHCR images published by
-  `.github/workflows/release.yml`.
+API keys and custom request headers are encrypted at rest with AES-256-GCM. An installation can set a strong `MNELA_PROVIDER_SECRET` or use the private file-backed key in the data volume. Keep the master key private and back it up separately when it is provided through the environment. Backups may include the database, shared data, the file-backed key or Claude credentials. Protect access to the backup storage and restore only archives you trust.
 
-Out of scope:
-
-- Misconfiguration of a self-hosted instance (weak admin password, open
-  `MNELA_INTERNAL_TOKEN`, leaked `.env`, etc.).
-- Third-party providers Mnela talks to (Anthropic, OpenAI, Telegram).
-- Denial-of-service via unauthenticated abuse — Mnela is single-tenant
-  by design and is expected to sit behind a reverse proxy + access
-  control.
-
-## What we care about
-
-- Authentication bypass (`/auth/bootstrap`, `/auth/login`, session
-  forging, MCP bearer-token validation).
-- Authorization escalation across scopes (`read_only` → `mcp` →
-  `admin`).
-- Plaintext exposure of `LlmProvider.apiKeyEnc` or
-  `TelegramBot.tokenEnc` (the keystore mechanism is supposed to make
-  these unreadable without the master key — see ADR-0049).
-- SQL injection through any controller / MCP tool input that hits
-  Prisma `$queryRaw`.
-- SSRF / RCE in the ingestion pipeline (parsers for ZIP / PDF / DOCX /
-  audio / images).
-- Path traversal in `/documents/upload`, `/imports`, or the dropbox
-  watcher.
-- Container escape from a built image (we run as `mnela` non-root user
-  inside `node:22-slim`; deviations from that pattern are interesting).
-
-## Public-disclosure hygiene
-
-Once a fix lands we'll:
-
-- Tag a patch release (`vX.Y.Z+1`).
-- Publish a GitHub Security Advisory with credit (if the reporter
-  wants it).
-- Mention the CVE (if assigned) in the release notes that
-  `.github/workflows/release.yml` auto-generates.
+Custom API base URLs and user-installed Claude Code settings are operator-controlled. Use trusted endpoints and keep host access, proxy configuration, and provider keys under the same administrative boundary.

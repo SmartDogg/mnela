@@ -73,6 +73,8 @@ export interface RateLimitHit {
 export interface RunOptions {
   prompt: string;
   addDirs?: string[];
+  allowedTools?: string[];
+  imagePath?: string;
   mcpConfig?: string;
   outputFormat?: 'json' | 'stream-json';
   timeoutMs?: number;

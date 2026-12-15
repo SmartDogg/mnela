@@ -22,7 +22,11 @@ import {
 import { BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { LlmProviderRepository, SystemConfigRepository } from '@mnela/db';
-import { BUILTIN_CLAUDE_CLI_ID } from '@mnela/llm-providers';
+import {
+  BUILTIN_CLAUDE_CLI_ID,
+  publicProviderExtra,
+  sealProviderExtra,
+} from '@mnela/llm-providers';
 import type { Prisma } from '@prisma/client';
 
 import { Audit } from '../../audit/audit.decorator.js';
@@ -38,7 +42,7 @@ import { FEATURE_CONFIG_KEYS, ProvidersService } from './providers.service.js';
 interface ProviderResponse {
   id: string;
   name: string;
-  kind: 'claude_cli' | 'anthropic_api' | 'openai_compat';
+  kind: 'claude_cli' | 'anthropic_api' | 'openai_compat' | 'openai_responses';
   model: string;
   baseUrl: string | null;
   hasKey: boolean;
@@ -86,7 +90,7 @@ export class ProvidersController {
           baseUrl: row.baseUrl ?? null,
           hasKey: Boolean(dbRow?.apiKeyEnc),
           apiKeyLast4: dbRow?.apiKeyLast4 ?? null,
-          extra: (row.extra as Record<string, unknown> | undefined) ?? null,
+          extra: publicProviderExtra(row.extra),
           builtin,
           createdAt: dbRow ? dbRow.createdAt.toISOString() : null,
           updatedAt: dbRow ? dbRow.updatedAt.toISOString() : null,
@@ -104,7 +108,7 @@ export class ProvidersController {
 
   @Post()
   @RequiredScope('admin')
-  @Audit({ action: 'providers.create', targetType: 'LlmProvider', redact: ['apiKey'] })
+  @Audit({ action: 'providers.create', targetType: 'LlmProvider', redact: ['apiKey', 'extra'] })
   @ApiOperation({ summary: 'Add an AI provider. apiKey is encrypted at rest.' })
   async create(@Body() body: CreateProviderDto): Promise<ProviderResponse> {
     if (body.kind === 'claude_cli') {
@@ -122,7 +126,9 @@ export class ProvidersController {
       ...(body.baseUrl !== undefined ? { baseUrl: body.baseUrl } : {}),
       ...(apiKeyEnc ? { apiKeyEnc } : {}),
       ...(apiKeyLast4 ? { apiKeyLast4 } : {}),
-      ...(body.extra !== undefined ? { extra: body.extra as Prisma.InputJsonValue } : {}),
+      ...(body.extra !== undefined
+        ? { extra: sealProviderExtra(keystore, body.extra) as Prisma.InputJsonValue }
+        : {}),
     });
     return this.shape(created);
   }
@@ -133,7 +139,7 @@ export class ProvidersController {
     action: 'providers.update',
     targetType: 'LlmProvider',
     targetIdParam: 'id',
-    redact: ['apiKey'],
+    redact: ['apiKey', 'extra'],
   })
   @ApiOperation({ summary: 'Update provider fields. Pass apiKey:null to clear, omit to keep.' })
   async update(
@@ -160,7 +166,10 @@ export class ProvidersController {
       }
     }
     if (body.extra !== undefined) {
-      patch.extra = body.extra === null ? null : (body.extra as Prisma.InputJsonValue);
+      patch.extra =
+        body.extra === null
+          ? null
+          : (sealProviderExtra(keystore, body.extra) as Prisma.InputJsonValue);
     }
     const updated = await this.providersRepo.update(id, patch);
     return this.shape(updated);
@@ -286,7 +295,7 @@ export class ProvidersController {
       baseUrl: row.baseUrl ?? null,
       hasKey: row.apiKeyEnc !== null && row.apiKeyEnc !== undefined,
       apiKeyLast4: row.apiKeyLast4 ?? null,
-      extra: (row.extra as Record<string, unknown> | null) ?? null,
+      extra: publicProviderExtra(row.extra),
       builtin: false,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

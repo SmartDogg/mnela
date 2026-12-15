@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 
+import { claudeEnv, toolArgs } from './tool-args.js';
 import { parseFrame } from './parse-frames.js';
 import type { ClaudeFrame, RunOptions, RunResult } from './types.js';
 import { detectAuthError, detectRateLimit, pickResultFrame } from './detect.js';
@@ -33,7 +34,7 @@ function buildArgs(opts: RunOptions): string[] {
   }
   if (opts.mcpConfig) args.push('--mcp-config', opts.mcpConfig);
   for (const dir of opts.addDirs ?? []) args.push('--add-dir', dir);
-  args.push('--dangerously-skip-permissions');
+  args.push(...toolArgs(opts));
   if (opts.extraArgs) args.push(...opts.extraArgs);
   return args;
 }
@@ -51,11 +52,7 @@ export function streamClaude(opts: RunOptions): StreamHandle {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fmt = opts.outputFormat ?? 'stream-json';
 
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...(opts.env ?? {}),
-    CLAUDE_CODE_MAX_RETRIES: '0',
-  };
+  const env = claudeEnv(opts);
 
   const child = spawn(bin, args, {
     env,

@@ -1,0 +1,10 @@
+get.mnela.io {
+	root * /srv/mnela/site
+	header {
+		Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	encode zstd gzip
+	file_server
+}

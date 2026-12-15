@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 
+import { claudeEnv, toolArgs } from './tool-args.js';
 import { detectAuthError, detectRateLimit, pickResultFrame } from './detect.js';
 import { parseSingleJson, parseStream } from './parse-frames.js';
 import type { RunOptions, RunResult } from './types.js';
@@ -16,7 +17,7 @@ function buildArgs(opts: RunOptions): string[] {
   }
   if (opts.mcpConfig) args.push('--mcp-config', opts.mcpConfig);
   for (const dir of opts.addDirs ?? []) args.push('--add-dir', dir);
-  args.push('--dangerously-skip-permissions');
+  args.push(...toolArgs(opts));
   if (opts.extraArgs) args.push(...opts.extraArgs);
   return args;
 }
@@ -29,11 +30,7 @@ export async function runClaude(opts: RunOptions): Promise<RunResult> {
 
   // Mnela owns the retry loop (ADR-0026): force the CLI to surface failures
   // immediately instead of burning the user's quota on internal retries.
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    ...(opts.env ?? {}),
-    CLAUDE_CODE_MAX_RETRIES: '0',
-  };
+  const env = claudeEnv(opts);
 
   return new Promise<RunResult>((resolve, reject) => {
     const child = spawn(bin, args, {

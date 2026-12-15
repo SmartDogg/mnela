@@ -79,3 +79,6 @@ data-*.zip
 _doc_*.txt
 _scratch_*
 nohup.out
+
+# Local release builds
+.artifacts/

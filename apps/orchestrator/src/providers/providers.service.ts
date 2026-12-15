@@ -1,3 +1,4 @@
+import { ENRICHMENT_TOOLS } from '@mnela/mcp-tools';
 /**
  * Orchestrator-side mirror of apps/api/src/modules/providers/providers.service.ts.
  *
@@ -17,7 +18,9 @@ import {
   createKeystore,
   type Keystore,
   type LLMProvider,
+  openProviderExtra,
   OpenAiCompatibleProvider,
+  OpenAiResponsesProvider,
   type ProviderConfig,
   resolveDataDir,
 } from '@mnela/llm-providers';
@@ -58,11 +61,10 @@ export class OrchestratorProvidersService implements OnModuleInit {
     this.runtime = {
       bin: env.MNELA_CLAUDE_BIN,
       mcpConfig: mcpConfigPath(env),
+      allowedTools: ENRICHMENT_TOOLS.map((name) => `mcp__mnela__${name}`),
       addDirs: [vaultDir(env)],
       timeoutMs: env.MNELA_CLAUDE_TIMEOUT_MS,
       envForward: {
-        DATABASE_URL: env.DATABASE_URL,
-        REDIS_URL: env.REDIS_URL,
         MNELA_DATA_DIR: env.MNELA_DATA_DIR,
         MNELA_LOG_LEVEL: env.MNELA_LOG_LEVEL,
       },
@@ -107,6 +109,8 @@ export class OrchestratorProvidersService implements OnModuleInit {
           return this.builtinCliProvider();
         case 'anthropic_api':
           return new AnthropicApiProvider(config);
+        case 'openai_responses':
+          return new OpenAiResponsesProvider(config);
         case 'openai_compat':
           return new OpenAiCompatibleProvider(config);
       }
@@ -147,8 +151,13 @@ export class OrchestratorProvidersService implements OnModuleInit {
         );
       }
     }
-    if (row.extra && typeof row.extra === 'object')
-      out.extra = row.extra as Record<string, unknown>;
+    if (row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra)) {
+      try {
+        out.extra = openProviderExtra(this.keystore, row.extra as Record<string, unknown>);
+      } catch {
+        this.logger.error(`Failed to decrypt headers for provider ${row.id}`);
+      }
+    }
     return out;
   }
 }

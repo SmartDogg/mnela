@@ -56,7 +56,8 @@ export class McpConfigBoot implements OnModuleInit {
       },
     };
 
-    await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`);
+    await fs.rm(configPath, { force: true });
+    await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     this.logger.log(`mcp config written: ${configPath}`);
   }
 }

@@ -62,6 +62,7 @@ export async function* runAgentLoop(input: AgentLoopInput): AsyncGenerator<Provi
     }),
   );
   const registry = buildToolRegistry(input.toolDefinitions);
+  const usage = { inputTokens: 0, outputTokens: 0 };
   const messages = [...input.messages];
 
   const maxTurns = input.maxTurns ?? MAX_TURNS;
@@ -71,6 +72,7 @@ export async function* runAgentLoop(input: AgentLoopInput): AsyncGenerator<Provi
     const turnAssistantText: string[] = [];
     const pendingCalls: { id: string; name: string; input: unknown }[] = [];
     let turnEndedWithDone = false;
+    let continuation: Extract<ProviderFrame, { type: 'done' }>['continuation'];
     let turnError: ProviderFrame | null = null;
 
     const req: ProviderRequest = {
@@ -106,10 +108,13 @@ export async function* runAgentLoop(input: AgentLoopInput): AsyncGenerator<Provi
       }
       if (frame.type === 'done') {
         turnEndedWithDone = true;
+        continuation = frame.continuation;
+        usage.inputTokens += frame.usage?.inputTokens ?? 0;
+        usage.outputTokens += frame.usage?.outputTokens ?? 0;
         if (pendingCalls.length === 0) {
           // No tools requested — we're done. Forward as the final frame.
           const out: ProviderFrame = { type: 'done', text: finalText };
-          if (frame.usage) out.usage = frame.usage;
+          if (usage.inputTokens || usage.outputTokens) out.usage = usage;
           if (typeof frame.durationMs === 'number') out.durationMs = frame.durationMs;
           yield out;
           return;
@@ -144,6 +149,8 @@ export async function* runAgentLoop(input: AgentLoopInput): AsyncGenerator<Provi
       messages.push({
         role: 'assistant',
         content: assistantContent,
+        toolCalls: pendingCalls,
+        ...(continuation ? { continuation } : {}),
       });
     }
     for (const call of pendingCalls) {
@@ -159,7 +166,7 @@ export async function* runAgentLoop(input: AgentLoopInput): AsyncGenerator<Provi
           toolResult = await invokeTool(call.name, call.input, input.toolContext);
         } catch (err) {
           toolOk = false;
-          toolErr = err instanceof Error ? err.message : String(err);
+          toolErr = 'Tool operation failed or input was invalid';
         }
       }
 

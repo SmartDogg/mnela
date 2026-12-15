@@ -31,6 +31,16 @@ import {
   updateProjectContext,
 } from './tools/update-project-context.js';
 
+export const ENRICHMENT_TOOLS: readonly string[] = [
+  'mnela_get_document',
+  'mnela_find_similar',
+  'mnela_add_entities',
+  'mnela_add_links',
+  'mnela_get_project_context',
+  'mnela_update_project_context',
+  'mnela_set_attachment_analysis',
+];
+
 export type ToolScope = 'admin' | 'mcp' | 'read_only';
 
 export interface ToolAuditMeta {

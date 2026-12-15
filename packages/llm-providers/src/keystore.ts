@@ -177,8 +177,17 @@ async function loadOrCreateKeyFile(filePath: string, mode: number): Promise<Buff
   }
   const buf = randomBytes(KEY_LEN);
   await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  await fs.writeFile(filePath, buf, { mode });
-  return buf;
+  const temp = `${filePath}.${randomBytes(12).toString('hex')}`;
+  try {
+    await fs.writeFile(temp, buf, { mode, flag: 'wx' });
+    await fs.link(temp, filePath);
+    return buf;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return loadOrCreateKeyFile(filePath, mode);
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
 }
 
 /**

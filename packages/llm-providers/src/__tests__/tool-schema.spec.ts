@@ -24,6 +24,7 @@ describe('zodToJsonSchema', () => {
       type: 'integer',
       minimum: 1,
       maximum: 50,
+      default: 10,
     });
     // `limit` has a default so it's not required.
     expect(json.required).toEqual(['query']);
@@ -33,7 +34,7 @@ describe('zodToJsonSchema', () => {
     const a = zodToJsonSchema(z.enum(['fts', 'fuzzy', 'hybrid'])) as Record<string, unknown>;
     expect(a).toEqual({ type: 'string', enum: ['fts', 'fuzzy', 'hybrid'] });
     const b = zodToJsonSchema(z.union([z.literal('a'), z.literal('b')])) as Record<string, unknown>;
-    expect(b).toEqual({ enum: ['a', 'b'] });
+    expect(b).toMatchObject({ anyOf: [{ const: 'a' }, { const: 'b' }] });
   });
 
   it('unwraps optional/default/nullable', () => {
@@ -47,8 +48,8 @@ describe('zodToJsonSchema', () => {
       required: string[];
     };
     expect(json.properties['a']).toEqual({ type: 'string' });
-    expect(json.properties['b']).toEqual({ type: 'number' });
-    expect(json.properties['c']).toEqual({ type: 'string' });
+    expect(json.properties['b']).toEqual({ type: 'number', default: 5 });
+    expect(json.properties['c']).toEqual({ type: ['string', 'null'] });
     // `c` is nullable but still required (the wrapping is structural; the
     // model can pass null because we don't enforce non-null at JSON-Schema
     // layer here — that's enforced server-side by zod parse).

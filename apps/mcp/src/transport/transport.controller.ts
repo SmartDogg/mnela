@@ -1,87 +1,75 @@
 import { All, Controller, Logger, Req, Res } from '@nestjs/common';
-import { McpInputError, McpScopeError, McpUnknownToolError, runTool } from '@mnela/mcp-tools';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { type Principal, scopeAllows } from '@mnela/db';
+import { McpInputError, McpScopeError, runTool } from '@mnela/mcp-tools';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import type { Request, Response } from 'express';
-import { z } from 'zod';
 
+import { MemoryService } from '../memory/memory.service.js';
+import { memoryInstructions, registerMemoryTools } from '../memory/memory.tools.js';
 import { ToolsService } from '../tools/tools.service.js';
 
 @Controller('mcp')
 export class TransportController {
   private readonly logger = new Logger(TransportController.name);
 
-  constructor(private readonly tools: ToolsService) {}
+  constructor(
+    private readonly tools: ToolsService,
+    private readonly memory: MemoryService,
+  ) {}
 
   @All()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
     const principal = req.principal;
     if (!principal) {
-      res.status(500).json({ error: 'principal missing — auth middleware misconfigured' });
+      res.status(500).json({ error: 'MCP authentication unavailable' });
       return;
     }
 
-    const ctx = this.tools.buildContext(principal);
-    const principalLabel = principal.name ?? principal.id;
+    const handler = createMcpHandler(() => this.createServer(principal), {
+      onerror: () => this.logger.warn('MCP protocol request failed'),
+    });
+    await toNodeHandler(handler)(req, res, req.body);
+  }
 
+  private createServer(principal: Principal): McpServer {
     const server = new McpServer(
-      { name: 'mnela', version: '0.0.0' },
-      { capabilities: { tools: {} } },
+      { name: 'mnela', version: '2.0.0' },
+      principal.projectId ? { instructions: memoryInstructions } : {},
     );
+    if (principal.projectId) {
+      registerMemoryTools(server, this.memory, { ...principal, projectId: principal.projectId });
+      return server;
+    }
 
+    const ctx = this.tools.buildContext(principal);
     for (const tool of this.tools.getToolList()) {
-      const inputShape = (tool.inputSchema as z.ZodObject<z.ZodRawShape>).shape;
+      if (!scopeAllows(principal.scope, tool.scope)) continue;
       server.registerTool(
         tool.name,
-        { description: tool.description, inputSchema: inputShape },
-        async (args: unknown) => {
-          const start = Date.now();
+        {
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          annotations: { readOnlyHint: tool.scope === 'read_only' },
+        },
+        async (args) => {
           try {
             const output = await runTool(tool, args, ctx);
-            this.logger.log(
-              `tool=${tool.name} principal=${principalLabel} ok ms=${Date.now() - start}`,
-            );
             return {
-              content: [{ type: 'text' as const, text: JSON.stringify(output) }],
+              content: [{ type: 'text', text: JSON.stringify(output) }],
               structuredContent: output as Record<string, unknown>,
             };
-          } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            const kind =
-              err instanceof McpScopeError
-                ? 'scope_denied'
-                : err instanceof McpInputError
-                  ? 'input_error'
-                  : err instanceof McpUnknownToolError
-                    ? 'unknown_tool'
-                    : 'handler_error';
-            this.logger.warn(
-              `tool=${tool.name} principal=${principalLabel} fail kind=${kind} ms=${Date.now() - start}`,
-            );
-            return {
-              isError: true,
-              content: [{ type: 'text' as const, text: message }],
-            };
+          } catch (error) {
+            this.logger.warn(`tool=${tool.name} principal=${principal.id} failed`);
+            const message =
+              error instanceof McpInputError || error instanceof McpScopeError
+                ? error.message
+                : 'Tool operation failed';
+            return { isError: true, content: [{ type: 'text', text: message }] };
           }
         },
       );
     }
-
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-
-    res.on('close', () => {
-      void server.close().catch(() => undefined);
-      void transport.close().catch(() => undefined);
-    });
-
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-    } catch (err) {
-      this.logger.error(err instanceof Error ? err.stack : String(err));
-      if (!res.headersSent) {
-        res.status(500).json({ error: 'mcp transport failure' });
-      }
-    }
+    return server;
   }
 }

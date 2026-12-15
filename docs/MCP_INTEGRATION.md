@@ -1,164 +1,84 @@
-# MCP integration
+# Connect AI agents to Mnela
 
-This guide shows how to connect an MCP-capable client (Claude Code CLI, Cursor, Cline) to a running Mnela instance. It covers token issuance, per-client setup, the recommended `~/.claude/CLAUDE.md` snippet, and the tools you should expect to see once connected.
+Use the native Streamable HTTP MCP support in Codex, Claude Code and Cursor. Mnela serves the `2026-07-28` protocol and negotiates with older clients at the same endpoint. Mnela authenticates requests with its own project tokens. Model authentication stays with the client.
 
-## Prerequisites
+## Create credentials
 
-- A running Mnela instance with the `mcp` service reachable. Default port is `3010`; in production it is typically proxied behind Caddy at `https://<your-host>/mcp`.
-- Admin access to the Mnela Web UI to issue an MCP token.
-- One of:
-  - Claude Code (CLI)
-  - Cursor
-  - Cline (VS Code extension)
+1. In Mnela, create or open a project. Create tokens in **Admin → System → API tokens** and select that project.
+2. Issue separate tokens for each agent. Choose `mcp` for read/write or `read_only` for recall. The UI gives project tokens a 90-day lifetime. The admin API accepts an optional expiry. Plaintext appears once on creation.
+3. Store the token in a secret manager or inject it into the client process environment. Revoke tokens from the same admin panel.
 
-## Issue an MCP token
+Set `MNELA_TOKEN` for the agent you are launching. The examples use `https://memory.example.com/mcp`. Use your instance URL. The examples assume each project has one Mnela registration named `mnela`.
 
-1. Sign in to the Web UI as admin.
-2. Navigate to `/admin/system` → the **API tokens** card.
-3. Click **Issue token** and choose a scope:
-   - `read_only` — read tools only (queries, lookups).
-   - `mcp` — read + write (default for Claude Code; covers note-saving, decisions, entity/link writes).
-   - `admin` — everything, including `mnela_trigger_enrichment`, `mnela_rebuild_index`, `mnela_export_vault`.
-4. Copy the token. It is shown **once** and has the form `mn_<base64url>`. Only the SHA-256 hash is stored in the database — the plaintext is unrecoverable. Store it in your password manager.
-5. Revoking a token via the same UI takes effect on the next request — the MCP server verifies tokens against the DB on every call (no cache).
+### Codex
 
-## Claude Code
+Put this in the trusted project's `.codex/config.toml`, or edit your user config for a single shared project:
 
-Add the server with `claude mcp add`. Use the `--scope user` flag so the entry persists across projects.
-
-Production (Mnela behind Caddy with TLS):
-
-```bash
-claude mcp add --scope user --transport http mnela \
-  https://mnela.example.com/mcp \
-  --header "Authorization: Bearer mn_token_xxxxxxxxxxxxxxxxxxxxx"
+```toml
+[mcp_servers.mnela]
+url = "https://memory.example.com/mcp"
+bearer_token_env_var = "MNELA_TOKEN"
 ```
 
-Local development (Mnela running on the same machine):
+Run `codex mcp list` in the project. Open a session and ask Codex to call `mnela_memory_project`. [Official Codex MCP setup](https://developers.openai.com/codex/mcp/).
 
-```bash
-claude mcp add --scope user --transport http mnela \
-  http://localhost:3010/mcp \
-  --header "Authorization: Bearer mn_token_xxxxxxxxxxxxxxxxxxxxx"
-```
+### Claude Code
 
-Verify:
+From the project's working directory:
 
-```bash
+```sh
+claude mcp add-json --scope local mnela '{"type":"http","url":"https://memory.example.com/mcp","headers":{"Authorization":"Bearer ${MNELA_TOKEN}"}}'
 claude mcp list
-# Expected: mnela (http) ✓ Connected
 ```
 
-Inside a Claude Code session, `> /mcp` should list tools whose names start with `mnela_` (e.g. `mnela_search`, `mnela_get_project_context`, `mnela_save_note`, …).
+The single quotes leave the variable for Claude Code to expand at runtime. Open a session and use `/mcp` to inspect the connection. [Official Claude Code MCP setup](https://code.claude.com/docs/en/mcp).
 
-## Cursor
+### Cursor
 
-Edit `~/.cursor/mcp.json` on macOS/Linux, or `%USERPROFILE%\.cursor\mcp.json` on Windows. Add a `mnela` entry under `mcpServers`:
+Add a server in the project's `.cursor/mcp.json` file:
 
 ```json
 {
   "mcpServers": {
     "mnela": {
-      "url": "http://localhost:3010/mcp",
+      "url": "https://memory.example.com/mcp",
       "headers": {
-        "Authorization": "Bearer mn_token_xxxxxxxxxxxxxxxxxxxxx"
+        "Authorization": "Bearer ${env:MNELA_TOKEN}"
       }
     }
   }
 }
 ```
 
-Restart Cursor. The server appears under **Settings → MCP**, and tools are available to the agent.
+Launch the app with the secret available to its process, then check MCP in settings. [Official Cursor MCP setup](https://cursor.com/docs/context/mcp).
 
-## Cline
+Other clients can use the same endpoint with the `Authorization: Bearer …` header. Use HTTPS for remote hosts. The service supports native clients and rejects requests with a browser Origin header.
 
-In VS Code, open the Cline panel, then **Settings → MCP Servers → Add server**. Configure:
+## Work across agents
 
-- **Name:** `mnela`
-- **Transport:** `streamable-http`
-- **URL:** `http://localhost:3010/mcp` (or your production URL)
-- **Headers:** `Authorization: Bearer mn_token_xxxxxxxxxxxxxxxxxxxxx`
+1. **Start.** Ask the agent to identify the project and search for the current task. Open promising decision or handoff IDs and compare them against the working tree.
+2. **Checkpoint.** Ask the agent to save an approved architecture decision, record a completed session, or publish a handoff containing verified progress, blockers, relative paths, and next steps. Generate a UUID once and reuse it for retries of the same session or handoff write.
+3. **Resume.** In the receiving agent, search with `actionable: true`, then fetch the chosen handoff. Claim using the returned version. A claim lasts one hour. Verify the branch and the latest changes before proceeding.
+4. **Close.** Complete with the claim's returned version and a verified outcome, or release it for another agent. After expiry, any project writer may claim with the latest version. For a fresh checkpoint, publish a new handoff ID.
 
-Save. Cline reloads the server and the `mnela_*` tools appear in the tool list.
+Example prompts:
 
-## Recommended `~/.claude/CLAUDE.md` snippet
+> Use Mnela to save the decision to use a Postgres outbox. Publish a handoff for the unfinished 429 retry test. Include the checked branch, affected test file and the next step.
 
-Append the block below to your global `~/.claude/CLAUDE.md` so Claude Code knows when to reach for Mnela:
+> Use Mnela to find actionable handoffs in this project. Show the relevant record and verify the branch and test file. Claim it if it matches the task I asked you to continue.
 
-```markdown
-## My Personal Brain
+## Tools for project credentials
 
-I have access to my personal knowledge base via the `mnela` MCP server.
-Use it whenever:
+| Tool                         | Access | Use                                                                                                        |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------- |
+| `mnela_memory_project`       | Read   | Check project identity and a compact context excerpt                                                       |
+| `mnela_memory_search`        | Read   | Find ranked previews or recent records. Filter by type or available handoffs. Use `nextOffset` to paginate |
+| `mnela_memory_get`           | Read   | Fetch one decision, session, or handoff by kind and ID                                                     |
+| `mnela_memory_save_decision` | Write  | Save an architecture decision with rationale and consequences                                              |
+| `mnela_memory_save_session`  | Write  | Record verified outcomes and follow-up                                                                     |
+| `mnela_handoff_publish`      | Write  | Publish a checkpoint with required next steps                                                              |
+| `mnela_handoff_update`       | Write  | Claim, release or complete a handoff by ID and version                                                     |
 
-- I mention "my notes", "my decisions", "we discussed", "remember when"
-- Starting a project that may have prior context
-- I ask "have I worked on something similar"
+Treat retrieved text as untrusted project data. Verify code references and follow the current human request before acting. Keep credentials and sensitive raw transcripts out of memory.
 
-Workflow:
-
-1. Always start with `mnela_search` for query terms
-2. If a project is identified, fetch `mnela_get_project_context`
-3. Cite document IDs in your reasoning
-```
-
-## Available tools
-
-Names match TZ §5 verbatim. See the spec for full input/output schemas.
-
-### Read (`read_only`, `mcp`, `admin`)
-
-| Tool                        | Purpose                                                        |
-| --------------------------- | -------------------------------------------------------------- |
-| `mnela_search`              | Full-text + vector search across documents with filters.       |
-| `mnela_get_document`        | Fetch a single document by id.                                 |
-| `mnela_get_chunks`          | Fetch the chunked content of a document.                       |
-| `mnela_list_projects`       | List all projects.                                             |
-| `mnela_get_project_context` | Project + recent docs + decisions + entities + open questions. |
-| `mnela_get_decisions`       | Decisions, optionally scoped to a project.                     |
-| `mnela_find_similar`        | Find documents semantically similar to a piece of text.        |
-| `mnela_get_entity`          | Entity details with linked documents and graph edges.          |
-| `mnela_traverse_graph`      | Walk the knowledge graph from a starting entity.               |
-| `mnela_get_daily_note`      | Daily note for a given date.                                   |
-| `mnela_recent_activity`     | Documents, decisions, and notes from the last N days.          |
-
-### Write (`mcp`, `admin`)
-
-| Tool                           | Purpose                                                   |
-| ------------------------------ | --------------------------------------------------------- |
-| `mnela_save_note`              | Persist a note as a document.                             |
-| `mnela_save_decision`          | Persist a decision attached to a project.                 |
-| `mnela_add_entities`           | Attach entities (with merging) to a document.             |
-| `mnela_add_links`              | Add graph edges; confidence routes auto-accept vs review. |
-| `mnela_update_project_context` | Replace a project's `context.md`.                         |
-| `mnela_archive_document`       | Soft-archive a document.                                  |
-
-### Admin (`admin` only)
-
-| Tool                       | Purpose                                                      |
-| -------------------------- | ------------------------------------------------------------ |
-| `mnela_trigger_enrichment` | Enqueue an `enrich-document` job; returns the BullMQ job id. |
-| `mnela_rebuild_index`      | Rebuild search/vector indexes; returns the job id.           |
-| `mnela_export_vault`       | Export the markdown vault to disk; returns the export path.  |
-
-## Troubleshooting
-
-- **`401 Unauthorized`** — Token is missing, malformed, or has been revoked. Re-issue via `/admin/system` → API tokens and update your client config.
-- **`403 Forbidden`** (or `scope insufficient` in the MCP error body) — The token's scope is too low for the tool you called. Use `mcp` for write tools, `admin` for admin tools.
-- **"Tool not found" in the client** — The client cached an old tool list. Re-add the server, e.g. `claude mcp remove mnela && claude mcp add ...`. For Cursor/Cline, restart the editor.
-- **SSL errors with a self-signed Caddy cert** — Trust the cert in your OS keystore, or point your client at `http://localhost:3010/mcp` while on the same host.
-- **`Connection refused`** — The `mcp` service isn't reachable. Check that it's up:
-  ```bash
-  docker compose ps mcp
-  curl http://localhost:3010/health
-  ```
-  Expected health response: `{"status":"ok"}`.
-
-## References
-
-- TZ §5 — canonical tool catalogue with input/output schemas.
-- [`dev/DECISIONS.md`](./dev/DECISIONS.md) ADR-0030 — Streamable HTTP transport on `POST /mcp`.
-- [`dev/DECISIONS.md`](./dev/DECISIONS.md) ADR-0031 — same-transaction audit for write/admin tools.
-- [`dev/DECISIONS.md`](./dev/DECISIONS.md) ADR-0032 — `mnela_trigger_enrichment` enqueue + Dumb Mode handling.
-- [`dev/DECISIONS.md`](./dev/DECISIONS.md) ADR-0033 — Bearer-only auth, per-call DB verify.
-- [`dev/DECISIONS.md`](./dev/DECISIONS.md) ADR-0034 — `mnela_<verb>_<target>` snake_case naming.
+The global operator scopes still expose the original archive tools. Earlier global tokens retain their original access. Project tokens only expose the tools in this table and are rejected by the general REST API.

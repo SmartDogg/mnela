@@ -29,6 +29,7 @@ cd / 2>/dev/null || true
 INSTALL_PREFIX=${INSTALL_PREFIX:-/opt/mnela}
 REPO_URL=${MNELA_REPO_URL:-https://github.com/SmartDogg/mnela}
 REPO_BRANCH=${MNELA_REPO_BRANCH:-}
+IMAGE_MODE=${MNELA_INSTALL_IMAGES:-}
 FORCE=${MNELA_FORCE:-0}
 ASSUME_YES=0
 SKIP_CLAUDE_LOGIN=0
@@ -78,7 +79,7 @@ ${CC}    ███╗   ███╗ ███╗   ██╗ ██████
     ██║ ╚═╝ ██║ ██║ ╚████║ ███████╗ ███████╗██║  ██║
     ╚═╝     ╚═╝ ╚═╝  ╚═══╝ ╚══════╝ ╚══════╝╚═╝  ╚═╝${C0}
 
-       ${CD}Self-hosted personal-knowledge OS${C0}
+       ${CD}The Open-Source Memory Layer for AI Agents${C0}
        ${CK}github.com/SmartDogg/mnela${C0}
 
 EOF
@@ -305,10 +306,11 @@ Flags (any unset value still pops a prompt):
   --domain HOST         bind via Let's Encrypt at HOST
   --ip ADDR             bind via self-signed TLS at ADDR
   --tunnel HOST         bind behind Cloudflare Tunnel
-  --no-claude           skip Claude Max (configure API providers later)
+  --no-claude           skip provider login (MCP memory works without it)
   --claude              answer "yes" to Claude Max non-interactively
   --no-claude-login     don't run claude login in-script even if Max=yes
   --branch NAME         install a specific tag/branch (default: latest v*)
+  --images MODE         local (build) or registry (pull a released tag)
   --force               regenerate .env and Caddyfile
   -y, --yes             auto-confirm the Review screen
   -h, --help            show this and exit
@@ -320,6 +322,7 @@ while [[ $# -gt 0 ]]; do
     --force)            FORCE=1; shift ;;
     -y|--yes)           ASSUME_YES=1; shift ;;
     --branch)           REPO_BRANCH="$2"; shift 2 ;;
+    --images)           IMAGE_MODE="$2"; shift 2 ;;
     --domain)           MNELA_DOMAIN="$2"; MNELA_BIND_MODE="domain"; shift 2 ;;
     --ip)               MNELA_HOST="$2"; MNELA_BIND_MODE="ip"; shift 2 ;;
     --tunnel)           MNELA_DOMAIN="$2"; MNELA_BIND_MODE="tunnel"; shift 2 ;;
@@ -539,6 +542,16 @@ fi
 
 section "Provisioning"
 
+if [[ -n "$IMAGE_MODE" && "$IMAGE_MODE" != local && "$IMAGE_MODE" != registry ]]; then
+  abort "--images must be local or registry"
+fi
+IMAGE_VERSION=latest
+if [[ "$IMAGE_MODE" == registry ]]; then
+  IMAGE_VERSION=$(git describe --tags --exact-match HEAD 2>/dev/null || true)
+  [[ "$IMAGE_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] ||
+    abort "registry install needs a release tag selected with --branch"
+fi
+
 step "[1/6] writing .env"
 ENV_FILE="$REPO_ROOT/.env"
 if [[ ! -f "$ENV_FILE" ]] || [[ "$FORCE" == "1" ]]; then
@@ -580,10 +593,9 @@ MNELA_PROVIDER_SECRET=$PROVIDER_SECRET
 # Bearer token apps/tg-bot uses to call apps/api. Scope = mcp.
 MNELA_INTERNAL_TOKEN=$INTERNAL_TOKEN
 
-# 'local' = build from this checkout; flip to 'registry' once a GHCR
-# release matches MNELA_VERSION (mnela update pulls instead of rebuilding).
-MNELA_IMAGES=local
-MNELA_VERSION=latest
+# 'local' builds the checkout. 'registry' pulls the pinned release.
+MNELA_IMAGES=${IMAGE_MODE:-local}
+MNELA_VERSION=$IMAGE_VERSION
 
 CADDY_HTTP_PORT=80
 CADDY_HTTPS_PORT=443
@@ -594,6 +606,12 @@ else
   ok "$ENV_FILE kept (use --force to regenerate)"
 fi
 set -a; . "$ENV_FILE"; set +a
+if [[ -n "$IMAGE_MODE" && "$IMAGE_MODE" != "$MNELA_IMAGES" ]]; then
+  abort "Existing installation uses MNELA_IMAGES=$MNELA_IMAGES. Adjust .env explicitly before reinstalling."
+fi
+if [[ "$IMAGE_MODE" == registry && "$IMAGE_VERSION" != "$MNELA_VERSION" ]]; then
+  abort "Existing installation uses MNELA_VERSION=$MNELA_VERSION. Use the documented upgrade path to switch versions."
+fi
 
 step "[2/6] materialising Caddyfile"
 if [[ -f "$REPO_ROOT/Caddyfile" && "$FORCE" != "1" ]]; then

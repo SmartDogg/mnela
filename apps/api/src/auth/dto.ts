@@ -21,6 +21,7 @@ export class BootstrapDto extends createZodDto(BootstrapSchema) {}
 export const CreateTokenSchema = z.object({
   name: z.string().min(1).max(100),
   scope: z.enum(['admin', 'mcp', 'read_only']),
+  projectId: z.string().cuid().optional(),
   expiresInDays: z.number().int().positive().max(3650).optional(),
 });
 

@@ -1,10 +1,16 @@
 import crypto from 'node:crypto';
 
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { AdminUserRepository, AuthTokenRepository } from '@mnela/db';
-import type { AdminUser, AuthToken } from '@prisma/client';
+import { type AdminUser, type AuthToken, Prisma } from '@prisma/client';
 import argon2 from 'argon2';
 
+import { AdminBootstrap } from './admin-bootstrap.service.js';
 import { SessionStore } from './session.store.js';
 import type { TokenScope } from './types.js';
 
@@ -20,6 +26,7 @@ export interface CreateTokenInput {
   name: string;
   scope: TokenScope;
   expiresInDays?: number;
+  projectId?: string;
 }
 
 export interface CreatedToken {
@@ -33,6 +40,7 @@ export class AuthService {
     private readonly admins: AdminUserRepository,
     private readonly tokens: AuthTokenRepository,
     private readonly sessions: SessionStore,
+    private readonly bootstrap: AdminBootstrap,
   ) {}
 
   async login(username: string, password: string): Promise<LoginResult> {
@@ -56,14 +64,12 @@ export class AuthService {
    * endpoint is single-shot per install.
    */
   async bootstrapFirstAdmin(username: string, password: string): Promise<LoginResult> {
-    const existing = await this.admins.count();
-    if (existing > 0) {
+    const user = await this.bootstrap.createFirst(username, password);
+    if (!user) {
       throw new ForbiddenException(
         'Admin user already exists. Use POST /auth/login or contact an admin to reset.',
       );
     }
-    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-    const user = await this.admins.create({ username, passwordHash });
     const session = await this.sessions.create(user.id);
     return { sessionId: session.id, ttlSeconds: session.ttlSeconds, adminUser: user };
   }
@@ -107,20 +113,31 @@ export class AuthService {
       input.expiresInDays !== undefined
         ? new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000)
         : null;
-    const record = await this.tokens.create({
-      name: input.name,
-      tokenHash,
-      scope: input.scope,
-      expiresAt,
-    });
-    return { plaintext, record };
+    if (input.projectId && input.scope === 'admin') {
+      throw new BadRequestException('Project tokens cannot have admin scope');
+    }
+    try {
+      const record = await this.tokens.create({
+        name: input.name,
+        tokenHash,
+        scope: input.scope,
+        expiresAt,
+        ...(input.projectId ? { projectId: input.projectId } : {}),
+      });
+      return { plaintext, record };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+        throw new BadRequestException('Project does not exist');
+      }
+      throw error;
+    }
   }
 
   async validateToken(plaintext: string): Promise<AuthToken | null> {
     if (!plaintext.startsWith(TOKEN_PREFIX)) return null;
     const tokenHash = sha256Hex(plaintext);
     const record = await this.tokens.findByHash(tokenHash);
-    if (!record || record.revokedAt) return null;
+    if (!record || record.revokedAt || record.projectId) return null;
     if (record.expiresAt && record.expiresAt.getTime() < Date.now()) return null;
     void this.tokens.touchLastUsed(record.id).catch(() => undefined);
     return record;

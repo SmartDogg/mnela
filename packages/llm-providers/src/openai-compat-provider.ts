@@ -118,6 +118,7 @@ export class OpenAiCompatibleProvider implements LLMProvider {
         headers,
         body: JSON.stringify(body),
         signal: ac.signal,
+        redirect: 'error',
       });
     } catch (err) {
       clearTimeout(timeout);
@@ -136,8 +137,8 @@ export class OpenAiCompatibleProvider implements LLMProvider {
 
     if (!res.ok) {
       clearTimeout(timeout);
-      const errText = await res.text().catch(() => '');
-      yield mapStatusError(res.status, errText);
+      await res.body?.cancel().catch(() => undefined);
+      yield mapStatusError(res.status, 'Provider request failed');
       if (req.signal) req.signal.removeEventListener('abort', onAbort);
       return;
     }
@@ -265,6 +266,8 @@ export class OpenAiCompatibleProvider implements LLMProvider {
       const res = await fetch(url, {
         method: 'POST',
         headers,
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify({
           model: this.config.model,
           max_tokens: 16,
@@ -272,11 +275,11 @@ export class OpenAiCompatibleProvider implements LLMProvider {
         }),
       });
       if (!res.ok) {
-        const txt = await res.text().catch(() => '');
+        await res.body?.cancel().catch(() => undefined);
         return {
           ok: false,
           latencyMs: Date.now() - t0,
-          error: `HTTP ${res.status}${txt ? `: ${txt.slice(0, 200)}` : ''}`,
+          error: `HTTP ${res.status}`,
         };
       }
       const json = (await res.json()) as {
@@ -313,6 +316,8 @@ export class OpenAiCompatibleProvider implements LLMProvider {
     const res = await fetch(url, {
       method: 'POST',
       headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
         model: this.config.model,
         max_tokens: 64,
@@ -358,7 +363,19 @@ async function buildBody(config: ProviderConfig, req: ProviderRequest): Promise<
         content: m.content,
       });
     } else if (m.role === 'assistant') {
-      messages.push({ role: 'assistant', content: m.content });
+      messages.push({
+        role: 'assistant',
+        content: m.content || null,
+        ...(m.toolCalls?.length
+          ? {
+              tool_calls: m.toolCalls.map((call) => ({
+                id: call.id,
+                type: 'function' as const,
+                function: { name: call.name, arguments: JSON.stringify(call.input) },
+              })),
+            }
+          : {}),
+      });
     } else if (m.role === 'user') {
       if (req.image && !imageAttached) {
         const data = await fs.readFile(req.image.path);

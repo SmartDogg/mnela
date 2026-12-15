@@ -50,15 +50,14 @@ const PRESETS: {
   {
     label: 'Anthropic API',
     kind: 'anthropic_api',
-    model: 'claude-sonnet-4-6',
+    model: 'claude-sonnet-5-5',
     hint: 'Pay-per-token. Native tool-use.',
   },
   {
     label: 'OpenAI',
-    kind: 'openai_compat',
-    baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
-    hint: 'gpt-4o, gpt-4o-mini, o3-mini.',
+    kind: 'openai_responses',
+    model: 'gpt-6.2-sol',
+    hint: 'OpenAI Responses API with native tool use.',
   },
   {
     label: 'DeepSeek',
@@ -118,7 +117,7 @@ export function AddProviderDialog({
   const [preset, setPreset] = useState<string>('Anthropic API');
   const [name, setName] = useState('Anthropic API');
   const [kind, setKind] = useState<CreatePayload['kind']>('anthropic_api');
-  const [model, setModel] = useState('claude-sonnet-4-6');
+  const [model, setModel] = useState('claude-sonnet-5-5');
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [extra, setExtra] = useState('');
@@ -220,6 +219,7 @@ export function AddProviderDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="anthropic_api">{tKinds('anthropic_api')}</SelectItem>
+                <SelectItem value="openai_responses">{tKinds('openai_responses')}</SelectItem>
                 <SelectItem value="openai_compat">{tKinds('openai_compat')}</SelectItem>
               </SelectContent>
             </Select>

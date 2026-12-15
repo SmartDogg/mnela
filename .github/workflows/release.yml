@@ -1,136 +1,111 @@
-name: Release
+name: Prepare release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Image tag to push (e.g. v0.1.0 or latest)
+        description: Existing version tag, for example v2.0.0
         required: true
         type: string
 
-# Permissions: write to GitHub Container Registry under the same owner.
-# id-token: write is for OIDC keyless cosign attachments (future Phase 11).
 permissions:
   contents: read
-  packages: write
-  id-token: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
 
 env:
-  REGISTRY: ghcr.io
   IMAGE_NAMESPACE: smartdogg/mnela
 
 jobs:
-  build-and-push:
-    name: Build & push ${{ matrix.app }}
+  validate:
     runs-on: ubuntu-latest
+    steps:
+      - name: Validate tag format
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - name: Check version and release assets
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          test "v$(node -p 'require("./package.json").version')" = "$RELEASE_TAG"
+          test -s "docs/releases/$RELEASE_TAG.md"
+          test -s docs/assets/session-handoff.gif
+          test -s docs/assets/project-recall.gif
+
+  images:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - app: api
-            dockerfile: infra/docker/Dockerfile.api
-          - app: web
-            dockerfile: infra/docker/Dockerfile.web
-          - app: worker
-            dockerfile: infra/docker/Dockerfile.worker
-          - app: orchestrator
-            dockerfile: infra/docker/Dockerfile.orchestrator
-          - app: tg-bot
-            dockerfile: infra/docker/Dockerfile.tg-bot
-          - app: mcp
-            dockerfile: infra/docker/Dockerfile.mcp
-
+        app: [api, web, worker, orchestrator, tg-bot, mcp]
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ${{ env.REGISTRY }}
+          ref: refs/tags/${{ inputs.tag }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      # docker/metadata-action gives us :latest + :<semver> + :sha tags
-      # automatically. For workflow_dispatch with an explicit tag input,
-      # the `images` line + `tags` flavor combine to give just that tag.
-      - name: Image metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}-${{ matrix.app }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
-
-      - name: Build & push (amd64 + arm64)
-        uses: docker/build-push-action@v6
+      - name: Build and push both architectures
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: infra/docker/Dockerfile.${{ matrix.app }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=release-${{ matrix.app }}
-          # ignore-error keeps the job green if GHA Cache returns a 502 at the
-          # tail of an export (image is already pushed to GHCR by this point;
-          # only the layer-cache write to GHA failed). Without this, transient
-          # GitHub infra blips fail the build *after* a successful push.
-          cache-to: type=gha,scope=release-${{ matrix.app }},mode=max,ignore-error=true
+          tags: ghcr.io/${{ env.IMAGE_NAMESPACE }}-${{ matrix.app }}:${{ inputs.tag }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max,ignore-error=true
+      - name: Verify manifest platforms
+        env:
+          IMAGE: ghcr.io/${{ env.IMAGE_NAMESPACE }}-${{ matrix.app }}:${{ inputs.tag }}
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE" |
+            jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort | unique == ["amd64", "arm64"]'
 
-  github-release:
-    name: Publish GitHub Release
+  draft:
+    needs: images
     runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: Build release notes
-        id: notes
+          ref: refs/tags/${{ inputs.tag }}
+      - name: Prepare GitHub release description
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          PREV=$(git tag --sort=-v:refname | grep '^v' | grep -v "^${TAG}$" | head -n1 || true)
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          {
-            echo "## Mnela ${TAG}"
-            echo
-            if [[ -n "$PREV" ]]; then
-              echo "**Changes since ${PREV}:**"
-              echo
-              git log --no-merges --pretty='- %s' "${PREV}..${TAG}"
-            else
-              echo "**First release.**"
-            fi
-            echo
-            echo "## Install"
-            echo
-            echo '```bash'
-            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/scripts/install.sh | sudo bash"
-            echo '```'
-            echo
-            echo "Pre-built images on GHCR (multi-arch amd64 + arm64):"
-            for app in api web worker orchestrator tg-bot mcp; do
-              echo "- \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mnela-${app}:${TAG}\`"
-            done
-          } > release-notes.md
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+          REPO_URL="https://github.com/$GITHUB_REPOSITORY"
+          sed -e "s|../assets/|$REPO_URL/releases/download/$RELEASE_TAG/|g" \
+              -e "s|../../DEPLOYMENT.md|$REPO_URL/blob/$RELEASE_TAG/DEPLOYMENT.md|g" \
+              -e "s|../MCP_INTEGRATION.md|$REPO_URL/blob/$RELEASE_TAG/docs/MCP_INTEGRATION.md|g" \
+              "docs/releases/$RELEASE_TAG.md" > release-notes.md
+      - name: Save draft and attach demos
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          tag_name: ${{ steps.notes.outputs.tag }}
-          name: Mnela ${{ steps.notes.outputs.tag }}
+          tag_name: ${{ inputs.tag }}
+          name: Mnela ${{ inputs.tag }} — The Open-Source Memory Layer for AI Agents
           body_path: release-notes.md
-          draft: false
-          prerelease: ${{ contains(steps.notes.outputs.tag, '-') }}
+          draft: true
+          prerelease: ${{ contains(inputs.tag, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            docs/assets/session-handoff.gif
+            docs/assets/project-recall.gif

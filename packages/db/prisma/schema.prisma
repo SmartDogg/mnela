@@ -284,6 +284,8 @@ model Project {
 
   documents DocumentProject[]
   decisions Decision[]
+  agentMemory AgentMemory[]
+  authTokens AuthToken[]
 
   @@index([status])
   @@index([signature])
@@ -467,6 +469,7 @@ enum LlmProviderKind {
   claude_cli
   anthropic_api
   openai_compat
+  openai_responses
 }
 
 model LlmProvider {
@@ -489,11 +492,50 @@ model LlmProvider {
   @@index([kind])
 }
 
+enum AgentMemoryKind {
+  session
+  handoff
+}
+
+enum HandoffStatus {
+  pending
+  claimed
+  completed
+}
+
+model AgentMemory {
+  projectId String
+  id        String @db.Uuid
+  kind      AgentMemoryKind
+  title     String
+  summary   String @db.Text
+  agent     String
+  branch    String?
+  files     String[]
+  nextSteps String[]
+  status    HandoffStatus?
+  version   Int @default(1)
+  claimOwner String?
+  leaseUntil DateTime?
+  outcome    String? @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, id])
+  @@index([projectId, kind, createdAt])
+}
+
 model AuthToken {
   id        String  @id @default(cuid())
   name      String
   tokenHash String  @unique
   scope     String
+  projectId String?
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 
   lastUsedAt DateTime?
   expiresAt  DateTime?

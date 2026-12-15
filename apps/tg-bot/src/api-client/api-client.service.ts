@@ -81,11 +81,7 @@ export class ApiClientService {
    * `'telegram'` for tg-bot uploads — the only acceptable values are
    * filtered server-side; unknown sources fall back to `manual_upload`.
    */
-  async uploadDocument(opts: {
-    blob: Blob;
-    filename: string;
-    source?: string;
-  }): Promise<{
+  async uploadDocument(opts: { blob: Blob; filename: string; source?: string }): Promise<{
     job: { id: string; type: string; status: string };
     accepted: boolean;
     duplicate: boolean;

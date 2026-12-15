@@ -30,3 +30,7 @@ export {
   keystoreFromBuffer,
   resolveDataDir,
 } from './keystore.js';
+
+export { OpenAiResponsesProvider } from './openai-responses-provider.js';
+
+export { openProviderExtra, publicProviderExtra, sealProviderExtra } from './provider-extra.js';

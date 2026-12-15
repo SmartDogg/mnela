@@ -15,4 +15,5 @@ export interface Principal {
   id: string;
   scope: TokenScope;
   name?: string;
+  projectId?: string;
 }

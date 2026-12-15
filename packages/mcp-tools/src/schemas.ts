@@ -373,7 +373,7 @@ export const SaveNoteInputSchema = z.object({
   type: z.string().optional(),
   source: SourceTypeSchema.optional(),
   projects: z.array(z.string()).optional(),
-  metadata: z.record(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 export type SaveNoteInput = z.infer<typeof SaveNoteInputSchema>;
 

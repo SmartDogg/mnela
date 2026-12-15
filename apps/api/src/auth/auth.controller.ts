@@ -183,6 +183,7 @@ export class AuthController {
       id: string;
       name: string;
       scope: string;
+      projectId: string | null;
       createdAt: Date;
       lastUsedAt: Date | null;
       expiresAt: Date | null;
@@ -193,6 +194,7 @@ export class AuthController {
       id: t.id,
       name: t.name,
       scope: t.scope,
+      projectId: t.projectId,
       createdAt: t.createdAt,
       lastUsedAt: t.lastUsedAt,
       expiresAt: t.expiresAt,
@@ -212,6 +214,7 @@ export class AuthController {
     name: string;
     scope: string;
     token: string;
+    projectId: string | null;
     expiresAt: Date | null;
   }> {
     const { plaintext, record } = await this.auth.createToken(body);
@@ -220,6 +223,7 @@ export class AuthController {
       name: record.name,
       scope: record.scope,
       token: plaintext,
+      projectId: record.projectId,
       expiresAt: record.expiresAt,
     };
   }

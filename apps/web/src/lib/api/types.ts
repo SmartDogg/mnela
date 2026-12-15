@@ -271,6 +271,7 @@ export interface AuthTokenSummary {
   id: string;
   name: string;
   scope: TokenScope;
+  projectId: string | null;
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
@@ -611,7 +612,7 @@ export interface ProblemDetails {
 
 // ---- LLM providers (ADR-0049) ----------------------------------------------
 
-export type LlmProviderKind = 'claude_cli' | 'anthropic_api' | 'openai_compat';
+export type LlmProviderKind = 'claude_cli' | 'anthropic_api' | 'openai_compat' | 'openai_responses';
 
 export interface LlmProviderRow {
   id: string;

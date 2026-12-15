@@ -6,29 +6,31 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: 22
   # pnpm version is the single source of truth in package.json's
-  # "packageManager" field. pnpm/action-setup@v4 reads it automatically
+  # "packageManager" field. pnpm/action-setup reads it automatically
   # via Corepack; specifying a second `with: version:` here would race
   # the two values (ERR_PNPM_BAD_PM_VERSION).
   POSTGRES_USER: mnela
   POSTGRES_PASSWORD: mnela_ci
   POSTGRES_DB: mnela_test
-  REDIS_PASSWORD: mnela_ci_redis
   DATABASE_URL: postgresql://mnela:mnela_ci@localhost:5432/mnela_test?schema=public
-  REDIS_URL: redis://default:mnela_ci_redis@localhost:6379
+  REDIS_URL: redis://localhost:6379
 
 jobs:
   lint-and-typecheck:
     name: Lint + typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -78,11 +80,11 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -94,69 +96,49 @@ jobs:
         run: pnpm --filter @mnela/db db:migrate:deploy
 
       - name: Test
-        run: pnpm test
+        run: pnpm exec turbo run test --concurrency=1
 
   docker-build-smoke:
-    name: Docker build smoke
+    name: Docker / ${{ matrix.app }}
     runs-on: ubuntu-latest
-    # Cheap PR check: each Dockerfile completes its multi-stage build
-    # (no push). Catches Dockerfile bitrot before a release tag has to.
-    # ~6-8 minutes total with buildx caching.
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web, worker, orchestrator, tg-bot, mcp]
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: docker/setup-buildx-action@v3
-
-      - name: Build api image
-        uses: docker/build-push-action@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: infra/docker/Dockerfile.api
+          file: infra/docker/Dockerfile.${{ matrix.app }}
+          platforms: linux/amd64,linux/arm64
           push: false
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max,ignore-error=true
 
-      - name: Build web image
-        uses: docker/build-push-action@v6
+  production-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          context: .
-          file: infra/docker/Dockerfile.web
-          push: false
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
+          node-version: ${{ env.NODE_VERSION }}
+      - run: pnpm audit --prod --audit-level high
 
-      - name: Build worker image
-        uses: docker/build-push-action@v6
+  landing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          context: .
-          file: infra/docker/Dockerfile.worker
-          push: false
-          cache-from: type=gha,scope=worker
-          cache-to: type=gha,scope=worker,mode=max
-
-      - name: Build orchestrator image (with claude CLI)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: infra/docker/Dockerfile.orchestrator
-          push: false
-          cache-from: type=gha,scope=orchestrator
-          cache-to: type=gha,scope=orchestrator,mode=max
-
-      - name: Build tg-bot image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: infra/docker/Dockerfile.tg-bot
-          push: false
-          cache-from: type=gha,scope=tg-bot
-          cache-to: type=gha,scope=tg-bot,mode=max
-
-      - name: Build mcp image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: infra/docker/Dockerfile.mcp
-          push: false
-          cache-from: type=gha,scope=mcp
-          cache-to: type=gha,scope=mcp,mode=max
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec eslint site/demo.js
+      - run: pnpm --filter @mnela/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @mnela/web exec playwright test --config=playwright.landing.config.ts

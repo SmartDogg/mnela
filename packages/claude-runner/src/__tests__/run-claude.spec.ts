@@ -71,7 +71,14 @@ describe('runClaude', () => {
       '/etc/mnela/claude-mcp-config.json',
       '--add-dir',
       '/var/lib/mnela/vault',
-      '--dangerously-skip-permissions',
+      '--strict-mcp-config',
+      '--no-session-persistence',
+      '--setting-sources',
+      'user',
+      '--permission-mode',
+      'dontAsk',
+      '--tools',
+      '',
     ]);
     expect(options.env.CLAUDE_CODE_MAX_RETRIES).toBe('0');
 

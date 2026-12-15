@@ -12,6 +12,7 @@ export {
   type ToolScope,
   type ToolAuditMeta,
   PHASE_5_TOOLS,
+  ENRICHMENT_TOOLS,
   findTool,
   invokeTool,
   runTool,

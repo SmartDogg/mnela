@@ -7,7 +7,7 @@ import { initSentry } from '@mnela/core';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { Logger as PinoLogger } from 'nestjs-pino';
-import { ZodValidationPipe } from 'nestjs-zod';
+import { cleanupOpenApiDoc, ZodValidationPipe } from 'nestjs-zod';
 
 import { AppModule } from './app.module.js';
 import { loadEnv } from './env.js';
@@ -35,12 +35,12 @@ async function bootstrap(): Promise<void> {
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Mnela API')
-    .setDescription('Self-hosted personal second brain — REST API')
-    .setVersion('1.0.0')
+    .setDescription('The Open-Source Memory Layer for AI Agents')
+    .setVersion('2.0.0')
     .addCookieAuth('mnela_session')
     .addBearerAuth({ type: 'http', scheme: 'bearer' })
     .build();
-  const swaggerDoc = SwaggerModule.createDocument(app, swaggerConfig);
+  const swaggerDoc = cleanupOpenApiDoc(SwaggerModule.createDocument(app, swaggerConfig));
   SwaggerModule.setup('api/docs', app, swaggerDoc, {
     jsonDocumentUrl: 'api/docs-json',
   });

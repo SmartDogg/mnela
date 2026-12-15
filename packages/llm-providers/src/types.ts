@@ -17,10 +17,13 @@
  * backend without depending on the MCP HTTP server.
  */
 
+import type Anthropic from '@anthropic-ai/sdk';
+import type { ResponseInput } from 'openai/resources/responses/responses';
+
 import type { McpToolContext, ToolDefinition } from '@mnela/mcp-tools';
 
 /** Provider implementation kind. */
-export type ProviderKind = 'claude_cli' | 'anthropic_api' | 'openai_compat';
+export type ProviderKind = 'claude_cli' | 'anthropic_api' | 'openai_compat' | 'openai_responses';
 
 /**
  * Static descriptor of a provider instance — what the registry resolves and
@@ -58,7 +61,13 @@ export interface ProviderTool {
 
 export type ProviderMessageRole = 'system' | 'user' | 'assistant' | 'tool';
 
+export type ProviderContinuation =
+  | { kind: 'anthropic_api'; blocks: Anthropic.ContentBlock[] }
+  | { kind: 'openai_responses'; items: ResponseInput };
+
 export interface ProviderMessage {
+  continuation?: ProviderContinuation;
+  toolCalls?: { id: string; name: string; input: unknown }[];
   role: ProviderMessageRole;
   content: string;
   /**
@@ -141,6 +150,7 @@ export type ProviderFrame =
   /** Model finished — `usage` is best-effort. */
   | {
       type: 'done';
+      continuation?: ProviderContinuation;
       usage?: { inputTokens?: number; outputTokens?: number };
       durationMs?: number;
       /** Final assembled text. Convenience for non-streaming callers. */
@@ -211,6 +221,7 @@ export const PROVIDER_KIND_LABELS: Record<ProviderKind, string> = {
   claude_cli: 'Claude Code (CLI)',
   anthropic_api: 'Anthropic API',
   openai_compat: 'OpenAI-compatible',
+  openai_responses: 'OpenAI Responses',
 };
 
 /** Sentinel id for the always-on built-in provider. */

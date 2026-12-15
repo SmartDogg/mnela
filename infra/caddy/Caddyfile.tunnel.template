@@ -41,7 +41,7 @@
 	handle /api/* {
 		reverse_proxy api:3000
 	}
-	handle /mcp/* {
+	handle /mcp {
 		reverse_proxy mcp:3010
 	}
 	handle {

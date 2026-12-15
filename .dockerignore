@@ -70,3 +70,5 @@ data-*.zip
 
 # Claude Code session lock
 .claude
+
+.artifacts

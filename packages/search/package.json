@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@mnela/db": "workspace:*",
-    "@prisma/client": "^6.1.0"
+    "@prisma/client": "^6.19.3"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

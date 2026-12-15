@@ -26,6 +26,7 @@ export class AuthService {
       id: record.id,
       scope: record.scope as TokenScope,
       name: record.name,
+      ...(record.projectId ? { projectId: record.projectId } : {}),
     };
   }
 }

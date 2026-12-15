@@ -70,7 +70,9 @@ green "  on $TARGET"
 # ----- pull or rebuild images --------------------------------------------
 if [[ "$MNELA_IMAGES" == "registry" ]]; then
   cyan "▸ Pulling images for tag $TARGET"
-  MNELA_VERSION="$TARGET" $COMPOSE --profile prod --profile migrate pull
+  [[ "$TARGET" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || abort "registry updates need a version tag"
+  export MNELA_VERSION="$TARGET"
+  $COMPOSE --profile prod --profile migrate pull
 else
   cyan "▸ Rebuilding images (local mode)"
   $COMPOSE --profile prod --profile migrate build
@@ -84,6 +86,13 @@ $COMPOSE --profile migrate run --rm migrate \
 # ----- restart stack with new images -------------------------------------
 cyan "▸ Restarting prod stack"
 $COMPOSE --profile prod up -d
+
+if [[ "$MNELA_IMAGES" == registry ]]; then
+  # Persist the resolved tag for later Compose invocations.
+  sed -i.bak '/^MNELA_VERSION=/d' "$REPO_ROOT/.env"
+  printf '\nMNELA_VERSION=%s\n' "$MNELA_VERSION" >> "$REPO_ROOT/.env"
+  rm -f "$REPO_ROOT/.env.bak"
+fi
 
 green "✓ Mnela updated to $TARGET"
 echo

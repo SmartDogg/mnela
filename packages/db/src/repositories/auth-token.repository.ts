@@ -9,6 +9,7 @@ export interface CreateAuthTokenInput {
   name: string;
   tokenHash: string;
   scope: TokenScope;
+  projectId?: string;
   expiresAt?: Date | null;
 }
 

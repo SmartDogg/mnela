@@ -28,7 +28,7 @@ if (!plaintext || plaintext.length < 20) {
   process.exit(2);
 }
 if (!plaintext.startsWith('mn_')) {
-  console.error(`✘ token must start with 'mn_' prefix; got: ${plaintext.slice(0, 6)}…`);
+  console.error("✘ token must start with 'mn_' prefix");
   process.exit(2);
 }
 

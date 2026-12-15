@@ -1,5 +1,15 @@
 # Deploying Mnela on a fresh VPS
 
+## Agent memory in 2.0
+
+Use the existing installer with `--no-claude` to deploy a memory server without logging into a model provider. The native agents authenticate separately. After setup, create a project and issue project tokens in Admin → System → API tokens. See the [client setup guide](docs/MCP_INTEGRATION.md).
+
+For upgrades, make a backup and run the release's migration container before starting the updated application containers. Both new migrations extend the schema and keep existing archive records intact.
+
+To install a published 2.0 image set on a fresh host, use `sudo bash scripts/install.sh --branch v2.0.0 --images registry --no-claude` once that tag and its GHCR images are available. For an existing custom Caddyfile, route the exact `/mcp` path to the MCP service. A rule limited to `/mcp/*` misses the endpoint.
+
+The public landing page is a static website in `site/`. Serve this directory on the marketing hostname. Keep the authenticated dashboard and `/mcp` on your installation's hostname. The landing demo runs in the browser with synthetic data.
+
 This is the production install guide. For local development read `README.md` →
 "Development" instead — `pnpm dev` against `docker compose up postgres redis`
 keeps working unchanged. The prod path is purely additive.

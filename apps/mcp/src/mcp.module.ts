@@ -58,7 +58,7 @@ export class McpModule implements NestModule {
     const auth = this.auth;
     consumer
       .apply((req: Request, res: Response, next: NextFunction): void => {
-        void runAuth(auth, req, res, next);
+        void runAuth(auth, req, res, next).catch(next);
       })
       .forRoutes('mcp');
   }

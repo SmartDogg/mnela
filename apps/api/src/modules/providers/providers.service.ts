@@ -1,3 +1,4 @@
+import { PHASE_5_TOOLS } from '@mnela/mcp-tools';
 /**
  * ProvidersService — instantiates `LLMProvider` objects from the LlmProvider
  * table (or from the built-in claude-cli sentinel) and resolves the right
@@ -21,10 +22,14 @@ import {
   createKeystore,
   type Keystore,
   type LLMProvider,
+  openProviderExtra,
   OpenAiCompatibleProvider,
+  OpenAiResponsesProvider,
   type ProviderConfig,
   resolveDataDir,
+  sealProviderExtra,
 } from '@mnela/llm-providers';
+import type { Prisma } from '@prisma/client';
 import { readRegistryValue } from '@mnela/core';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
@@ -59,11 +64,12 @@ export class ProvidersService implements OnModuleInit {
     this.runtime = {
       bin: env.MNELA_CLAUDE_BIN,
       mcpConfig: claudeMcpConfigPath(env),
+      allowedTools: PHASE_5_TOOLS.filter(({ scope }) => scope === 'read_only').map(
+        (tool) => `mcp__mnela__${tool.name}`,
+      ),
       addDirs: [claudeVaultDir(env)],
       timeoutMs: env.MNELA_CLAUDE_TIMEOUT_MS,
       envForward: {
-        DATABASE_URL: env.DATABASE_URL,
-        REDIS_URL: env.REDIS_URL,
         MNELA_DATA_DIR: env.MNELA_DATA_DIR,
         MNELA_LOG_LEVEL: env.MNELA_LOG_LEVEL,
       },
@@ -71,6 +77,16 @@ export class ProvidersService implements OnModuleInit {
     this.logger.log(
       `provider keystore: source=${this.keystore.source}${this.keystore.keyPath ? ` path=${this.keystore.keyPath}` : ''}`,
     );
+    for (const provider of await this.providersRepo.list()) {
+      const extra = provider.extra;
+      if (extra && typeof extra === 'object' && !Array.isArray(extra) && 'headers' in extra) {
+        await this.providersRepo.replaceExtraIfUnchanged(
+          provider.id,
+          extra,
+          sealProviderExtra(this.keystore, extra) as Prisma.InputJsonValue,
+        );
+      }
+    }
     await this.ensureAskMcpConfig(env);
   }
 
@@ -93,6 +109,7 @@ export class ProvidersService implements OnModuleInit {
           'MNELA_INTERNAL_TOKEN unset — /ask CLI will answer without brain (mcp__mnela__*) tools. ' +
             'Issue an mcp-scoped token (scripts/issue-bootstrap-token.mjs) and set MNELA_INTERNAL_TOKEN.',
         );
+        await fs.rm(configPath, { force: true });
         return;
       }
       const config = {
@@ -104,6 +121,7 @@ export class ProvidersService implements OnModuleInit {
           },
         },
       };
+      await fs.rm(configPath, { force: true });
       await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
       this.logger.log(`ask MCP config written: ${configPath} → ${env.MNELA_MCP_HTTP_URL}`);
     } catch (err) {
@@ -159,6 +177,8 @@ export class ProvidersService implements OnModuleInit {
           return this.builtinCliProvider();
         case 'anthropic_api':
           return new AnthropicApiProvider(config);
+        case 'openai_responses':
+          return new OpenAiResponsesProvider(config);
         case 'openai_compat':
           return new OpenAiCompatibleProvider(config);
       }
@@ -217,8 +237,13 @@ export class ProvidersService implements OnModuleInit {
         );
       }
     }
-    if (row.extra && typeof row.extra === 'object')
-      out.extra = row.extra as Record<string, unknown>;
+    if (row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra)) {
+      try {
+        out.extra = openProviderExtra(this.keystore, row.extra as Record<string, unknown>);
+      } catch {
+        this.logger.error(`Failed to decrypt headers for provider ${row.id}`);
+      }
+    }
     return out;
   }
 }

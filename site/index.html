@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mnela — The Open-Source Memory Layer for AI Agents</title>
+    <meta
+      name="description"
+      content="Self-hosted project memory and session handoffs for Codex, Claude Code, Cursor and other MCP agents."
+    />
+    <meta name="theme-color" content="#17151c" />
+    <link rel="icon" type="image/png" href="./mark.png" />
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./demo.js" defer></script>
+  </head>
+  <body>
+    <header class="frame top">
+      <a class="wordmark" href="./"><span class="mark" aria-hidden="true"></span>mnela</a>
+      <nav aria-label="Main">
+        <a href="#demo">Demo</a>
+        <a href="#install">Setup</a>
+        <a class="source" href="https://github.com/SmartDogg/mnela"
+          >GitHub <span aria-hidden="true">↗</span></a
+        >
+      </nav>
+    </header>
+    <main>
+      <section class="frame hero" aria-labelledby="headline">
+        <div>
+          <p class="eyebrow">Project memory for Codex, Claude Code &amp; Cursor</p>
+          <h1 id="headline">The Open-Source<br />Memory Layer<br />for <em>AI Agents.</em></h1>
+          <p class="intro">
+            Save decisions, carry unfinished work across agents, and pick up where the last session
+            stopped. Run Mnela on your own infrastructure.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="#demo"
+              >Try the handoff <span aria-hidden="true">↓</span></a
+            >
+            <a class="button secondary" href="#install">Self-host Mnela</a>
+          </div>
+        </div>
+        <div class="flow" aria-label="Codex saves a handoff to Mnela. Claude Code retrieves it.">
+          <div class="flow-step">
+            <span class="flow-icon codex-icon" aria-hidden="true">›_</span>
+            <div><strong>Codex</strong><small>Publishes a handoff</small></div>
+          </div>
+          <div class="flow-line" aria-hidden="true"></div>
+          <div class="flow-step store">
+            <span class="flow-icon" aria-hidden="true"><span class="mark"></span></span>
+            <div>
+              <strong>Mnela project memory</strong><small>Decisions · Sessions · Handoffs</small>
+            </div>
+          </div>
+          <div class="flow-line" aria-hidden="true"></div>
+          <div class="flow-step">
+            <span class="flow-icon claude-icon" aria-hidden="true">✳</span>
+            <div><strong>Claude Code</strong><small>Claims the next step</small></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame demo" id="demo" aria-labelledby="demo-title">
+        <div class="section-title">
+          <h2 id="demo-title">Pass the work.</h2>
+          <p>Choose an agent and try an example with synthetic project data.</p>
+        </div>
+        <div class="console">
+          <div class="console-header">
+            <span><span aria-hidden="true">◉</span> &nbsp; Mnela sandbox</span
+            ><button type="button" id="reset">Reset demo</button>
+          </div>
+          <div class="console-grid">
+            <aside class="console-controls" aria-label="Demo configuration">
+              <label for="project">Project</label>
+              <select id="project">
+                <option value="atlas">atlas-api</option>
+                <option value="ledger">ledger-worker</option>
+              </select>
+              <label for="agent">Agent</label>
+              <select id="agent">
+                <option>Codex</option>
+                <option>Claude Code</option>
+                <option>Cursor</option>
+              </select>
+              <button type="button" id="publish">
+                Publish sample handoff <span aria-hidden="true">↗</span>
+              </button>
+              <form id="search">
+                <label for="query">Search memory</label>
+                <div class="search-row">
+                  <input id="query" type="search" placeholder="e.g. retry" maxlength="120" /><button
+                    type="submit"
+                    aria-label="Run search"
+                  >
+                    ↵
+                  </button>
+                </div>
+              </form>
+            </aside>
+            <div class="console-output">
+              <div class="output-heading">
+                <strong id="project-title">atlas-api</strong><span id="result-count"></span>
+              </div>
+              <p class="notice" id="notice" role="status"></p>
+              <div class="records" id="records"></div>
+              <noscript><p>Enable JavaScript to try the demo.</p></noscript>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame features" aria-label="Features">
+        <article>
+          <span class="feature-symbol" aria-hidden="true">⌁</span>
+          <h3>Project boundaries</h3>
+          <p>
+            Issue a read or write token for one project. Keep architecture decisions, sessions and
+            open tasks together.
+          </p>
+        </article>
+        <article>
+          <span class="feature-symbol" aria-hidden="true">↔</span>
+          <h3>Session handoff</h3>
+          <p>
+            Pass verified progress, touched files and next steps. The receiving agent can claim,
+            release or close the task.
+          </p>
+        </article>
+        <article>
+          <span class="feature-symbol" aria-hidden="true">⌕</span>
+          <h3>Targeted recall</h3>
+          <p>
+            Search ranked previews and fetch the record you need. PostgreSQL handles recall without
+            a model API key.
+          </p>
+        </article>
+      </section>
+
+      <section class="frame install" id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Run your own memory.</h2>
+        <p>
+          Start Mnela on a Linux host with Docker. Then create a project and connect an agent over
+          MCP.
+        </p>
+        <pre><code>git clone https://github.com/SmartDogg/mnela.git
+cd mnela
+sudo bash scripts/install.sh --no-claude</code></pre>
+        <div class="actions">
+          <a
+            class="button primary"
+            href="https://github.com/SmartDogg/mnela/blob/main/docs/MCP_INTEGRATION.md"
+            >Connect an agent <span aria-hidden="true">↗</span></a
+          ><a
+            class="button secondary"
+            href="https://github.com/SmartDogg/mnela/blob/main/DEPLOYMENT.md"
+            >Deployment guide</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="frame foot">
+      <a class="wordmark" href="./"><span class="mark" aria-hidden="true"></span>mnela</a
+      ><a href="https://github.com/SmartDogg/mnela/blob/main/LICENSE">MIT license</a
+      ><a href="https://github.com/SmartDogg/mnela">Source on GitHub ↗</a>
+    </footer>
+  </body>
+</html>

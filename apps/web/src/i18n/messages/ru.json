@@ -809,6 +809,7 @@
       "kinds": {
         "claude_cli": "Claude Code (CLI)",
         "anthropic_api": "Anthropic API",
+        "openai_responses": "OpenAI Responses",
         "openai_compat": "OpenAI-совместимый"
       },
       "builtin": "встроенный",
@@ -894,6 +895,12 @@
       "whitelistEmpty": "Whitelist пуст — бот не примет никого. Добавьте свой Telegram user_id."
     },
     "tokens": {
+      "project": "Проект",
+      "global": "Всё хранилище",
+      "previous": "Назад",
+      "next": "Далее",
+      "projectExpiry": "Этот токен MCP действует 90 дней.",
+      "globalHint": "Выберите проект, чтобы ограничить доступ агента.",
       "title": "API токены",
       "subtitle": "Доступ для MCP и CLI.",
       "create": "Новый токен",

@@ -1,5 +1,7 @@
 # Mnela — developer guide for Claude Code
 
+See [AGENTS.md](AGENTS.md) for current development and security guidance. The project memory tools are documented in [the MCP integration guide](docs/MCP_INTEGRATION.md).
+
 This file is read by Claude Code when working inside the Mnela repo. The Server-Brain instruction template that the runtime Claude subprocess uses lives at `infra/claude/CLAUDE.md.template` — DO NOT confuse the two.
 
 ## Architecture overview

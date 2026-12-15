@@ -32,10 +32,18 @@ export async function runAuth(
   res: Response,
   next: NextFunction,
 ): Promise<void> {
+  // This endpoint serves native clients. Reject browser origins before
+  // authentication to prevent DNS rebinding and cross-origin requests.
+  if (req.headers.origin !== undefined) {
+    res.status(403).json({ error: 'Browser origins are disabled on this MCP endpoint' });
+    return;
+  }
+
   const token = extractBearerToken(req.headers.authorization);
   const principal = token ? await auth.validateToken(token) : null;
 
   if (!principal) {
+    res.setHeader('WWW-Authenticate', 'Bearer realm="mnela"');
     res.status(401).type('application/problem+json').json(UNAUTHORIZED_PROBLEM);
     return;
   }
